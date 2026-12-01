@@ -38,6 +38,7 @@ type FixedAsset = {
   category: string;
   serialNumber: string | null;
   acquiredAt: string;
+  inServiceAt: string;
   acquisitionCost: string;
   residualValue: string;
   usefulLifeMonths: number;
@@ -74,6 +75,7 @@ type PeriodReport = {
     name: string;
     category: string;
     acquiredAt: string;
+    inServiceAt: string;
     currency: string;
     status: string;
     assignedTo: string | null;
@@ -89,6 +91,8 @@ const movementOptions: { value: MovementType; label: string }[] = [
   { value: "RETURN", label: "Retour en service" },
   { value: "DISPOSAL", label: "Sortie du patrimoine" },
 ];
+
+type PatrimoineTab = "register" | "new" | "reports";
 
 function subscribeToLocation(onChange: () => void) {
   window.addEventListener("popstate", onChange);
@@ -145,7 +149,7 @@ export default function PatrimoinePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [userRole, setUserRole] = useState("");
-  const [showForm, setShowForm] = useState(false);
+  const [activeTab, setActiveTab] = useState<PatrimoineTab>("register");
   const [movementAsset, setMovementAsset] = useState<FixedAsset | null>(null);
   const [movementType, setMovementType] = useState<MovementType>("ASSIGNMENT");
   const [expandedAssetId, setExpandedAssetId] = useState("");
@@ -154,6 +158,7 @@ export default function PatrimoinePage() {
   const [category, setCategory] = useState("");
   const [serialNumber, setSerialNumber] = useState("");
   const [acquiredAt, setAcquiredAt] = useState("");
+  const [inServiceAt, setInServiceAt] = useState("");
   const [acquisitionCost, setAcquisitionCost] = useState("");
   const [residualValue, setResidualValue] = useState("0");
   const [usefulLifeMonths, setUsefulLifeMonths] = useState("60");
@@ -235,6 +240,7 @@ export default function PatrimoinePage() {
           name: name.trim(),
           category: category.trim(),
           acquiredAt,
+          inServiceAt,
           acquisitionCost,
           residualValue,
           usefulLifeMonths: Number(usefulLifeMonths),
@@ -255,7 +261,7 @@ export default function PatrimoinePage() {
       setAssignedTo("");
       setLocation("");
       setNotes("");
-      setShowForm(false);
+      setActiveTab("register");
       setMessage("Le bien a été ajouté au registre patrimonial.");
       await loadAssets();
     } catch (requestError) {
@@ -381,13 +387,13 @@ export default function PatrimoinePage() {
             <button
               type="button"
               onClick={() => {
-                if (!showForm && !acquiredAt) setAcquiredAt(today);
-                setShowForm((open) => !open);
+                if (!acquiredAt) setAcquiredAt(today);
+                setActiveTab("new");
               }}
               className="asset-add-button"
             >
               <Plus className="h-4 w-4" />{" "}
-              {showForm ? "Fermer le formulaire" : "Nouveau bien"}
+              Nouveau matériel
             </button>
           )}
         </div>
@@ -464,7 +470,19 @@ export default function PatrimoinePage() {
         </section>
       )}
 
-      <section className="asset-period-report" aria-labelledby="asset-period-title">
+      <nav className="asset-tabs print:hidden" role="tablist" aria-label="Sections du patrimoine">
+        <button type="button" role="tab" id="asset-tab-register" aria-selected={activeTab === "register"} aria-controls="asset-panel-register" onClick={() => setActiveTab("register")} className={`asset-tab ${activeTab === "register" ? "is-active" : ""}`}>
+          <Building2 className="h-4 w-4" /> Registre <span>{assets.length}</span>
+        </button>
+        <button type="button" role="tab" id="asset-tab-new" aria-selected={activeTab === "new"} aria-controls="asset-panel-new" disabled={!(["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole))} onClick={() => { if (!acquiredAt) setAcquiredAt(today); if (!inServiceAt) setInServiceAt(today || acquiredAt); setActiveTab("new"); }} className={`asset-tab ${activeTab === "new" ? "is-active" : ""}`}>
+          <Plus className="h-4 w-4" /> Nouveau matériel
+        </button>
+        <button type="button" role="tab" id="asset-tab-reports" aria-selected={activeTab === "reports"} aria-controls="asset-panel-reports" onClick={() => setActiveTab("reports")} className={`asset-tab ${activeTab === "reports" ? "is-active" : ""}`}>
+          <Printer className="h-4 w-4" /> États & impressions
+        </button>
+      </nav>
+
+      {activeTab === "reports" && <section id="asset-panel-reports" role="tabpanel" aria-labelledby="asset-period-title" className="asset-period-report">
         <DocumentLetterhead />
         <div className="asset-period-header asset-period-screen-only">
           <div>
@@ -503,7 +521,7 @@ export default function PatrimoinePage() {
             </div>
             <div className="overflow-x-auto">
               <table className="asset-period-table">
-                <thead><tr><th>N° inventaire</th><th>Matériel</th><th>État à la clôture</th><th>Affectation / lieu</th><th>Acquisition</th><th>Valeur nette indicative</th></tr></thead>
+                <thead><tr><th>N° inventaire</th><th>Matériel</th><th>État à la clôture</th><th>Affectation / lieu</th><th>Acquisition</th><th>Mise en service</th><th>Valeur nette indicative</th></tr></thead>
                 <tbody>{periodReport.assets.map((asset) => (
                   <tr key={asset.id}>
                     <td>{asset.assetNumber}</td>
@@ -511,6 +529,7 @@ export default function PatrimoinePage() {
                     <td>{statusLabel(asset.status)}</td>
                     <td>{[asset.assignedTo, asset.location].filter(Boolean).join(" · ") || "Non affecté"}</td>
                     <td>{formatDate(asset.acquiredAt)}</td>
+                    <td>{formatDate(asset.inServiceAt)}</td>
                     <td>{asset.status === "DISPOSED" ? "—" : formatAmount(asset.netBookValue, asset.currency)}</td>
                   </tr>
                 ))}</tbody>
@@ -551,13 +570,16 @@ export default function PatrimoinePage() {
             <DocumentFooter />
           </>
         ) : null}
-      </section>
+      </section>}
 
-      {showForm &&
+      {activeTab === "new" &&
         ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(
           userRole,
         ) && (
           <form
+            id="asset-panel-new"
+            role="tabpanel"
+            aria-labelledby="asset-tab-new"
             onSubmit={createAsset}
             className="grid gap-4 rounded-2xl border border-blue-100 bg-blue-50/40 p-5 sm:grid-cols-2 xl:grid-cols-4"
           >
@@ -616,9 +638,26 @@ export default function PatrimoinePage() {
                 type="date"
                 max={today || undefined}
                 value={acquiredAt}
-                onChange={(event) => setAcquiredAt(event.target.value)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setAcquiredAt(value);
+                  if (value && inServiceAt && inServiceAt < value) setInServiceAt(value);
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
               />
+            </label>
+            <label className="space-y-2 text-sm font-medium text-slate-700">
+              Date de mise en service *
+              <input
+                required
+                type="date"
+                min={acquiredAt || undefined}
+                max={today || undefined}
+                value={inServiceAt}
+                onChange={(event) => setInServiceAt(event.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
+              />
+              <span className="block text-xs font-normal text-slate-500">Début du calcul d’amortissement indicatif.</span>
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Coût d’acquisition *
@@ -707,7 +746,7 @@ export default function PatrimoinePage() {
               </button>
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={() => setActiveTab("register")}
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700"
               >
                 Annuler
@@ -716,7 +755,7 @@ export default function PatrimoinePage() {
           </form>
         )}
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      {activeTab === "register" && <section id="asset-panel-register" role="tabpanel" aria-labelledby="asset-tab-register" className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="flex items-center justify-between border-b border-slate-100 p-4">
           <div>
             <h2 className="font-semibold text-slate-900">
@@ -886,7 +925,7 @@ export default function PatrimoinePage() {
             </p>
           </div>
         )}
-      </section>
+      </section>}
 
       {movementAsset &&
         ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(
