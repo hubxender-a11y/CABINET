@@ -89,7 +89,7 @@ export class FixedAssetsService {
         asset.residualValue,
       );
       const months = Math.min(
-        elapsedMonths(asset.acquiredAt, end),
+        elapsedMonths(asset.inServiceAt, end),
         asset.usefulLifeMonths,
       );
       const accumulatedDepreciation = depreciableAmount
@@ -106,6 +106,7 @@ export class FixedAssetsService {
         category: asset.category,
         serialNumber: asset.serialNumber,
         acquiredAt: asset.acquiredAt,
+        inServiceAt: asset.inServiceAt,
         acquisitionCost: asset.acquisitionCost,
         currency: asset.currency,
         status,
@@ -202,7 +203,7 @@ export class FixedAssetsService {
         asset.residualValue,
       );
       const months = Math.min(
-        elapsedMonths(asset.acquiredAt, new Date()),
+        elapsedMonths(asset.inServiceAt, new Date()),
         asset.usefulLifeMonths,
       );
       const accumulatedDepreciation = depreciableAmount
@@ -223,6 +224,7 @@ export class FixedAssetsService {
     const acquisitionCost = new Prisma.Decimal(dto.acquisitionCost);
     const residualValue = new Prisma.Decimal(dto.residualValue);
     const acquiredAt = new Date(dto.acquiredAt);
+    const inServiceAt = new Date(dto.inServiceAt);
     if (!dto.assetNumber.trim() || !dto.name.trim() || !dto.category.trim()) {
       throw new BadRequestException(
         'Le numéro, la désignation et la catégorie du bien sont requis.',
@@ -243,6 +245,12 @@ export class FixedAssetsService {
         'La date d’acquisition ne peut pas être dans le futur.',
       );
     }
+    if (inServiceAt < acquiredAt) {
+      throw new BadRequestException('La mise en service ne peut pas précéder l’acquisition.');
+    }
+    if (inServiceAt.getTime() > Date.now()) {
+      throw new BadRequestException('La date de mise en service ne peut pas être dans le futur.');
+    }
 
     try {
       return await this.prisma.$transaction(async (transaction) => {
@@ -254,6 +262,7 @@ export class FixedAssetsService {
             category: dto.category.trim(),
             serialNumber: dto.serialNumber?.trim() || null,
             acquiredAt,
+            inServiceAt,
             acquisitionCost,
             residualValue,
             usefulLifeMonths: dto.usefulLifeMonths,

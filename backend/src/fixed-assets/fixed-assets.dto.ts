@@ -45,6 +45,9 @@ export class CreateFixedAssetDto {
   @IsDateString()
   acquiredAt: string;
 
+  @IsDateString()
+  inServiceAt: string;
+
   @IsString()
   @Matches(moneyAmount)
   acquisitionCost: string;

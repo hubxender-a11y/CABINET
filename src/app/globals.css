@@ -1057,6 +1057,52 @@ summary:focus-visible {
   text-transform: uppercase;
 }
 
+.asset-tabs {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  border-bottom: 1px solid #e6eaf2;
+  scrollbar-width: thin;
+}
+
+.asset-tab {
+  display: inline-flex;
+  min-height: 2.8rem;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #68758b;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.asset-tab.is-active {
+  border-bottom-color: #0a4577;
+  color: #0a4577;
+}
+
+.asset-tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.asset-tab span {
+  display: inline-grid;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  place-items: center;
+  border-radius: 999px;
+  background: #edf2f8;
+  color: #475569;
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .archive-page-actions,
 .asset-page-actions {
   display: flex;
@@ -7143,12 +7189,11 @@ summary:focus-visible {
   body.print-asset-period-report .asset-period-report,
   body.print-asset-period-report .asset-period-report * { visibility: visible !important; }
   body.print-asset-period-report .asset-period-report {
-    position: fixed !important;
-    inset: 10mm !important;
-    z-index: 2147483647 !important;
+    position: static !important;
     display: block !important;
     overflow: visible !important;
-    width: auto !important;
+    width: 100% !important;
+    margin: 0 !important;
     border: 0 !important;
     border-radius: 0 !important;
     box-shadow: none !important;
@@ -7164,6 +7209,10 @@ summary:focus-visible {
   body.print-asset-period-report .asset-period-stats article { padding: 3mm; }
   body.print-asset-period-report .asset-period-values { padding: 2mm 0 4mm; }
   body.print-asset-period-report .asset-period-table { font-size: 8pt; }
+  body.print-asset-period-report .asset-period-table { width: 100%; border-collapse: collapse; }
+  body.print-asset-period-report .asset-period-table thead { display: table-header-group; }
+  body.print-asset-period-report .asset-period-table tr { break-inside: avoid; }
+  body.print-asset-period-report .asset-period-movements { break-before: auto; }
   body.print-asset-period-report .asset-period-table th,
   body.print-asset-period-report .asset-period-table td { padding: 2mm; }
   body.print-asset-period-report .asset-period-movements { margin-top: 4mm; }

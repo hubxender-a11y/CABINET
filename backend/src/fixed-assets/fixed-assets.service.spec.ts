@@ -14,6 +14,7 @@ describe('FixedAssetsService', () => {
     category: 'Informatique',
     serialNumber: null,
     acquiredAt: new Date('2025-01-15T00:00:00.000Z'),
+    inServiceAt: new Date('2025-01-15T00:00:00.000Z'),
     acquisitionCost: '1200.00',
     residualValue: '200.00',
     usefulLifeMonths: 10,
@@ -78,6 +79,18 @@ describe('FixedAssetsService', () => {
     jest.useRealTimers();
   });
 
+  it('starts indicative depreciation on the in-service date', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2025-07-15T12:00:00.000Z'));
+    prisma.fixedAsset.findMany.mockResolvedValue([
+      { ...asset, inServiceAt: new Date('2025-02-15T00:00:00.000Z') },
+    ]);
+
+    const result = await service.list(companyId);
+
+    expect(result[0].accumulatedDepreciation.toString()).toBe('500');
+    expect(result[0].netBookValue.toString()).toBe('700');
+  });
+
   it('rejects a residual value greater than acquisition cost', async () => {
     await expect(
       service.create(
@@ -86,6 +99,7 @@ describe('FixedAssetsService', () => {
           name: 'Écran',
           category: 'Informatique',
           acquiredAt: '2025-01-01',
+          inServiceAt: '2025-01-01',
           acquisitionCost: '100.00',
           residualValue: '120.00',
           usefulLifeMonths: 60,
@@ -105,6 +119,7 @@ describe('FixedAssetsService', () => {
         name: 'Ordinateur',
         category: 'Informatique',
         acquiredAt: '2025-01-15',
+        inServiceAt: '2025-01-15',
         acquisitionCost: '1200.00',
         residualValue: '200.00',
         usefulLifeMonths: 60,
@@ -122,6 +137,7 @@ describe('FixedAssetsService', () => {
         category: 'Informatique',
         serialNumber: null,
         acquiredAt: new Date('2025-01-15T00:00:00.000Z'),
+        inServiceAt: new Date('2025-01-15T00:00:00.000Z'),
         acquisitionCost: new Prisma.Decimal('1200.00'),
         residualValue: new Prisma.Decimal('200.00'),
         usefulLifeMonths: 60,
