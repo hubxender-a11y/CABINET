@@ -637,7 +637,7 @@ export default function PatrimoinePage() {
               />
             </label>
             <fieldset className="space-y-3 rounded-xl border border-blue-100 bg-white p-4 sm:col-span-2 xl:col-span-4">
-              <legend className="px-1 text-sm font-semibold text-slate-800">Catégorisation SYSCOHADA *</legend>
+              <legend className="px-1 text-sm font-semibold text-slate-800">Catégorisation *</legend>
               <p className="text-xs leading-5 text-slate-500">Choisissez la famille, la sous-catégorie puis le compte correspondant au bien.</p>
               <div className="grid gap-3 md:grid-cols-3">
                 <label className="space-y-2 text-sm font-medium text-slate-700">Famille
