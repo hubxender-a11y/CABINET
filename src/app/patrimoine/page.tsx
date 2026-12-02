@@ -16,6 +16,12 @@ import {
 import { apiRequest } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
 import { DocumentFooter, DocumentLetterhead } from "@/components/document-letterhead";
+import {
+  findAssetCategoryPath,
+  FIXED_ASSET_CATEGORY_TREE,
+  formatAssetCategory,
+  listAssetCategoryChoices,
+} from "@/lib/fixed-asset-categories";
 
 type MovementType =
   "ASSIGNMENT" | "TRANSFER" | "MAINTENANCE" | "RETURN" | "DISPOSAL";
@@ -146,6 +152,8 @@ export default function PatrimoinePage() {
   const [assets, setAssets] = useState<FixedAsset[]>([]);
   const [assetSearch, setAssetSearch] = useState("");
   const [assetStatus, setAssetStatus] = useState("");
+  const [assetCategoryFamily, setAssetCategoryFamily] = useState("");
+  const [assetCategoryFilter, setAssetCategoryFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [userRole, setUserRole] = useState("");
@@ -156,6 +164,8 @@ export default function PatrimoinePage() {
   const [assetNumber, setAssetNumber] = useState("");
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
+  const [categoryFamily, setCategoryFamily] = useState("");
+  const [categoryGroup, setCategoryGroup] = useState("");
   const [serialNumber, setSerialNumber] = useState("");
   const [acquiredAt, setAcquiredAt] = useState("");
   const [inServiceAt, setInServiceAt] = useState("");
@@ -254,6 +264,8 @@ export default function PatrimoinePage() {
       setAssetNumber("");
       setName("");
       setCategory("");
+      setCategoryFamily("");
+      setCategoryGroup("");
       setSerialNumber("");
       setAcquisitionCost("");
       setResidualValue("0");
@@ -347,8 +359,22 @@ export default function PatrimoinePage() {
     (asset) => asset.status === "DISPOSED",
   ).length;
   const search = assetSearch.trim().toLocaleLowerCase("fr");
+  const categoryFamilyNode = FIXED_ASSET_CATEGORY_TREE.find((family) => family.code === categoryFamily);
+  const categoryGroupNode = categoryFamilyNode?.children?.find((group) => group.code === categoryGroup);
+  const categoryPath = findAssetCategoryPath(category);
+  const categoryChoices = listAssetCategoryChoices();
+  const filterCategoryChoices = assetCategoryFamily && assetCategoryFamily !== "legacy"
+    ? categoryChoices.filter((choice) => choice.familyCode === assetCategoryFamily)
+    : categoryChoices;
+  const knownLegacyCategories = [...new Set(
+    assets.map((asset) => asset.category).filter((value) => !findAssetCategoryPath(value)),
+  )].sort((left, right) => left.localeCompare(right, "fr"));
   const visibleAssets = assets.filter((asset) =>
     (!assetStatus || asset.status === assetStatus) &&
+    (!assetCategoryFamily || (assetCategoryFamily === "legacy"
+      ? !findAssetCategoryPath(asset.category)
+      : findAssetCategoryPath(asset.category)?.family.code === assetCategoryFamily)) &&
+    (!assetCategoryFilter || asset.category === assetCategoryFilter) &&
     [asset.assetNumber, asset.name, asset.category, asset.serialNumber, asset.assignedTo, asset.location]
       .join(" ").toLocaleLowerCase("fr").includes(search),
   );
@@ -610,18 +636,32 @@ export default function PatrimoinePage() {
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
               />
             </label>
-            <label className="space-y-2 text-sm font-medium text-slate-700">
-              Catégorie *
-              <input
-                required
-                minLength={2}
-                maxLength={80}
-                value={category}
-                onChange={(event) => setCategory(event.target.value)}
-                placeholder="Informatique, mobilier…"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
-              />
-            </label>
+            <fieldset className="space-y-3 rounded-xl border border-blue-100 bg-white p-4 sm:col-span-2 xl:col-span-4">
+              <legend className="px-1 text-sm font-semibold text-slate-800">Catégorisation *</legend>
+              <p className="text-xs leading-5 text-slate-500">Choisissez la famille, la sous-catégorie puis le compte correspondant au bien.</p>
+              <div className="grid gap-3 md:grid-cols-3">
+                <label className="space-y-2 text-sm font-medium text-slate-700">Famille
+                  <select required value={categoryFamily} onChange={(event) => { setCategoryFamily(event.target.value); setCategoryGroup(""); setCategory(""); }} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                    <option value="">Choisir une famille</option>
+                    {FIXED_ASSET_CATEGORY_TREE.map((family) => <option key={family.code} value={family.code}>{family.code} · {family.label}</option>)}
+                  </select>
+                </label>
+                <label className="space-y-2 text-sm font-medium text-slate-700">Sous-catégorie
+                  <select required disabled={!categoryFamilyNode} value={categoryGroup} onChange={(event) => { const nextGroup = categoryFamilyNode?.children?.find((item) => item.code === event.target.value); setCategoryGroup(event.target.value); setCategory(nextGroup && !nextGroup.children?.length ? formatAssetCategory(nextGroup) : ""); }} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 disabled:bg-slate-50">
+                    <option value="">Choisir une sous-catégorie</option>
+                    {(categoryFamilyNode?.children ?? []).map((group) => <option key={group.code} value={group.code}>{group.code} · {group.label}</option>)}
+                  </select>
+                </label>
+                {categoryGroupNode?.children?.length ? (
+                  <label className="space-y-2 text-sm font-medium text-slate-700">Catégorie précise
+                    <select required value={categoryPath?.group.code === categoryGroup ? categoryPath.item.code : ""} onChange={(event) => { const selected = categoryGroupNode.children?.find((item) => item.code === event.target.value); setCategory(selected ? formatAssetCategory(selected) : ""); }} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                      <option value="">Choisir le compte d’immobilisation</option>
+                      {categoryGroupNode.children.map((item) => <option key={item.code} value={item.code}>{item.code} · {item.label}</option>)}
+                    </select>
+                  </label>
+                ) : <div className="flex items-end"><p className="w-full rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">{category ? `Compte sélectionné : ${category}` : "Sélectionnez une sous-catégorie."}</p></div>}
+              </div>
+            </fieldset>
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Numéro de série
               <input
@@ -767,9 +807,23 @@ export default function PatrimoinePage() {
           </div>
           <Building2 className="h-5 w-5 text-blue-600" />
         </div>
-        <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-[2fr_1fr]">
+        <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr]">
           <label className="grid gap-1 text-sm">Rechercher un bien
             <input type="search" value={assetSearch} onChange={(event) => setAssetSearch(event.target.value)} placeholder="Inventaire, désignation, personne ou lieu" className="border px-3" />
+          </label>
+          <label className="grid gap-1 text-sm">Famille SYSCOHADA
+            <select value={assetCategoryFamily} onChange={(event) => { setAssetCategoryFamily(event.target.value); setAssetCategoryFilter(""); }} className="border px-3">
+              <option value="">Toutes les familles</option>
+              {FIXED_ASSET_CATEGORY_TREE.map((family) => <option key={family.code} value={family.code}>{family.code} · {family.label}</option>)}
+              <option value="legacy">Anciennes catégories</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">Catégorie précise
+            <select value={assetCategoryFilter} onChange={(event) => setAssetCategoryFilter(event.target.value)} className="border px-3">
+              <option value="">Toutes les sous-catégories</option>
+              {filterCategoryChoices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+              {(!assetCategoryFamily || assetCategoryFamily === "legacy") && knownLegacyCategories.length > 0 && <optgroup label="Anciennes catégories conservées">{knownLegacyCategories.map((value) => <option key={value} value={value}>{value}</option>)}</optgroup>}
+            </select>
           </label>
           <label className="grid gap-1 text-sm">État du bien
             <select value={assetStatus} onChange={(event) => setAssetStatus(event.target.value)} className="border px-3">
