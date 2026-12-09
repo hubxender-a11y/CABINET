@@ -23,6 +23,8 @@ const movementTypes = [
   'MAINTENANCE',
   'RETURN',
   'DISPOSAL',
+  'QUANTITY_INCREASE',
+  'QUANTITY_DECREASE',
 ] as const;
 
 export class CreateFixedAssetDto {
@@ -65,6 +67,12 @@ export class CreateFixedAssetDto {
   @Max(600)
   usefulLifeMonths: number;
 
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  quantity?: number;
+
   @IsIn(assetCurrencies)
   currency: (typeof assetCurrencies)[number];
 
@@ -82,6 +90,96 @@ export class CreateFixedAssetDto {
   @IsString()
   @MaxLength(1000)
   notes?: string;
+
+  @IsOptional()
+  @IsIn(['image/jpeg', 'image/png'])
+  photoMimeType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2_800_000)
+  photoBase64?: string;
+}
+
+export class UpdateFixedAssetDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(60)
+  assetNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(180)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  category?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  serialNumber?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  acquiredAt?: string;
+
+  @IsOptional()
+  @IsDateString()
+  inServiceAt?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(moneyAmount)
+  acquisitionCost?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(moneyAmount)
+  residualValue?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(12)
+  @Max(600)
+  usefulLifeMonths?: number;
+
+  @IsOptional()
+  @IsIn(assetCurrencies)
+  currency?: (typeof assetCurrencies)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  assignedTo?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  location?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string | null;
+
+  @IsOptional()
+  @IsIn(['image/jpeg', 'image/png'])
+  photoMimeType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2_800_000)
+  photoBase64?: string;
+
+  @IsOptional()
+  @IsIn([true, false])
+  removePhoto?: boolean;
 }
 
 export class CreateFixedAssetMovementDto {
@@ -91,6 +189,12 @@ export class CreateFixedAssetMovementDto {
   @IsOptional()
   @IsDateString()
   movementDate?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  quantity?: number;
 
   @IsOptional()
   @IsString()

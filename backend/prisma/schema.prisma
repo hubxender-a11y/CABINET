@@ -361,6 +361,11 @@ model FixedAsset {
   assignedTo       String?
   location         String?
   notes            String?
+  originalQuantity Int                  @default(1)
+  quantity         Int                  @default(1)
+  photoData        Bytes?
+  photoMimeType    String?
+  photoSize        Int?
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
   company          Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -381,6 +386,7 @@ model FixedAssetMovement {
   fromLocation String?
   toLocation   String?
   description  String?
+  quantityDelta Int?
   createdAt    DateTime   @default(now())
   company      Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   asset        FixedAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)

@@ -1,0 +1,9 @@
+ALTER TABLE "FixedAsset"
+ADD COLUMN "originalQuantity" INTEGER NOT NULL DEFAULT 1,
+ADD COLUMN "quantity" INTEGER NOT NULL DEFAULT 1,
+ADD COLUMN "photoData" BYTEA,
+ADD COLUMN "photoMimeType" TEXT,
+ADD COLUMN "photoSize" INTEGER;
+
+ALTER TABLE "FixedAssetMovement"
+ADD COLUMN "quantityDelta" INTEGER;

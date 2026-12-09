@@ -12,6 +12,7 @@ import {
   CreateFixedAssetDto,
   CreateFixedAssetMovementDto,
   SendFixedAssetReportDto,
+  UpdateFixedAssetDto,
 } from './fixed-assets.dto';
 
 function elapsedMonths(acquiredAt: Date, asOf: Date): number {
@@ -214,6 +215,9 @@ export class FixedAssetsService {
       const depreciableAmount = new Prisma.Decimal(asset.acquisitionCost).sub(
         asset.residualValue,
       );
+      const quantity = asset.originalQuantity + asset.movements.reduce(
+        (count, movement) => count + (movement.quantityDelta ?? 0), 0,
+      );
       const months = Math.min(
         elapsedMonths(asset.inServiceAt, end),
         asset.usefulLifeMonths,
@@ -233,6 +237,9 @@ export class FixedAssetsService {
         serialNumber: asset.serialNumber,
         acquiredAt: asset.acquiredAt,
         inServiceAt: asset.inServiceAt,
+        usefulLifeMonths: asset.usefulLifeMonths,
+        originalQuantity: asset.originalQuantity,
+        quantity,
         acquisitionCost: asset.acquisitionCost,
         currency: asset.currency,
         status,
@@ -315,8 +322,18 @@ export class FixedAssetsService {
   async list(companyId: string) {
     const assets = await this.prisma.fixedAsset.findMany({
       where: { companyId },
-      include: {
+      select: {
+        id: true, companyId: true, assetNumber: true, name: true, category: true,
+        serialNumber: true, acquiredAt: true, inServiceAt: true, acquisitionCost: true,
+        residualValue: true, usefulLifeMonths: true, originalQuantity: true, quantity: true,
+        currency: true, status: true, assignedTo: true, location: true, notes: true,
+        photoSize: true, createdAt: true, updatedAt: true,
         movements: {
+          select: {
+            id: true, movementType: true, movementDate: true, fromAssignee: true,
+            toAssignee: true, fromLocation: true, toLocation: true, description: true,
+            quantityDelta: true,
+          },
           orderBy: { movementDate: 'desc' },
           take: 100,
         },
@@ -336,8 +353,10 @@ export class FixedAssetsService {
         .mul(months)
         .div(asset.usefulLifeMonths)
         .toDecimalPlaces(2);
+      const { photoSize, ...assetDetails } = asset;
       return {
-        ...asset,
+        ...assetDetails,
+        hasPhoto: photoSize !== null,
         accumulatedDepreciation,
         netBookValue: new Prisma.Decimal(asset.acquisitionCost)
           .sub(accumulatedDepreciation)
@@ -377,6 +396,17 @@ export class FixedAssetsService {
     if (inServiceAt.getTime() > Date.now()) {
       throw new BadRequestException('La date de mise en service ne peut pas être dans le futur.');
     }
+    if (dto.photoBase64 && !dto.photoMimeType) throw new BadRequestException('Le format de la photo est manquant.');
+    let photoData: Uint8Array<ArrayBuffer> | null = null;
+    if (dto.photoBase64) {
+      const data = Buffer.from(dto.photoBase64, 'base64');
+      const isPng = dto.photoMimeType === 'image/png' && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+      const isJpeg = dto.photoMimeType === 'image/jpeg' && data[0] === 0xff && data[1] === 0xd8 && data[data.length - 2] === 0xff && data[data.length - 1] === 0xd9;
+      if (!data.length || data.length > 2 * 1024 * 1024 || data.toString('base64').replace(/=+$/, '') !== dto.photoBase64.replace(/=+$/, '') || (!isPng && !isJpeg)) {
+        throw new BadRequestException('Choisissez une photo JPG ou PNG valide de 2 Mo maximum.');
+      }
+      photoData = new Uint8Array(data);
+    }
 
     try {
       return await this.prisma.$transaction(async (transaction) => {
@@ -392,10 +422,15 @@ export class FixedAssetsService {
             acquisitionCost,
             residualValue,
             usefulLifeMonths: dto.usefulLifeMonths,
+            originalQuantity: dto.quantity ?? 1,
+            quantity: dto.quantity ?? 1,
             currency: dto.currency,
             assignedTo: dto.assignedTo?.trim() || null,
             location: dto.location?.trim() || null,
             notes: dto.notes?.trim() || null,
+            photoData,
+            photoMimeType: photoData ? dto.photoMimeType! : null,
+            photoSize: photoData?.length ?? null,
           },
         });
         await transaction.fixedAssetMovement.create({
@@ -419,6 +454,8 @@ export class FixedAssetsService {
               assetNumber: asset.assetNumber,
               acquisitionCost: acquisitionCost.toString(),
               currency: asset.currency,
+              quantity: dto.quantity ?? 1,
+              photoAdded: Boolean(photoData),
             },
           },
         });
@@ -435,6 +472,100 @@ export class FixedAssetsService {
       }
       throw error;
     }
+  }
+
+  async update(id: string, dto: UpdateFixedAssetDto, companyId: string, userId: string) {
+    const asset = await this.prisma.fixedAsset.findFirst({
+      where: { id, companyId }, include: { movements: { orderBy: [{ movementDate: 'desc' }, { createdAt: 'desc' }] } },
+    });
+    if (!asset) throw new NotFoundException('Bien patrimonial introuvable.');
+    const assetNumber = dto.assetNumber?.trim() ?? asset.assetNumber;
+    const name = dto.name?.trim() ?? asset.name;
+    const category = dto.category?.trim() ?? asset.category;
+    if (!assetNumber || !name || !category) throw new BadRequestException('Le numéro, la désignation et la catégorie sont requis.');
+    const acquiredAt = dto.acquiredAt ? new Date(dto.acquiredAt) : asset.acquiredAt;
+    const inServiceAt = dto.inServiceAt ? new Date(dto.inServiceAt) : asset.inServiceAt;
+    if (acquiredAt.getTime() > Date.now() || inServiceAt.getTime() > Date.now()) throw new BadRequestException('Les dates du bien ne peuvent pas être dans le futur.');
+    if (inServiceAt < acquiredAt) throw new BadRequestException('La mise en service ne peut pas précéder l’acquisition.');
+    if (dto.acquiredAt && asset.movements.some((movement) => movement.movementType !== 'ACQUISITION')) {
+      throw new ConflictException('La date d’acquisition ne peut plus être modifiée après l’enregistrement de mouvements. Corrigez la fiche en conservant cet historique.');
+    }
+    const acquisitionCost = dto.acquisitionCost ? new Prisma.Decimal(dto.acquisitionCost) : asset.acquisitionCost;
+    const residualValue = dto.residualValue ? new Prisma.Decimal(dto.residualValue) : asset.residualValue;
+    if (!acquisitionCost.gt(0)) throw new BadRequestException('Le coût d’acquisition doit être supérieur à zéro.');
+    if (residualValue.gt(acquisitionCost)) throw new BadRequestException('La valeur résiduelle ne peut pas dépasser le coût d’acquisition.');
+    if (dto.photoBase64 && !dto.photoMimeType) throw new BadRequestException('Le format de la photo est manquant.');
+    let photoData: Uint8Array<ArrayBuffer> | null | undefined;
+    if (dto.photoBase64) {
+      const data = Buffer.from(dto.photoBase64, 'base64');
+      const isPng = dto.photoMimeType === 'image/png' && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+      const isJpeg = dto.photoMimeType === 'image/jpeg' && data[0] === 0xff && data[1] === 0xd8 && data[data.length - 2] === 0xff && data[data.length - 1] === 0xd9;
+      if (!data.length || data.length > 2 * 1024 * 1024 || data.toString('base64').replace(/=+$/, '') !== dto.photoBase64.replace(/=+$/, '') || (!isPng && !isJpeg)) throw new BadRequestException('Choisissez une photo JPG ou PNG valide de 2 Mo maximum.');
+      photoData = new Uint8Array(data);
+    } else if (dto.removePhoto) photoData = null;
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const updated = await transaction.fixedAsset.update({
+          where: { id: asset.id },
+          data: {
+            assetNumber, name, category,
+            serialNumber: dto.serialNumber === undefined ? asset.serialNumber : dto.serialNumber?.trim() || null,
+            acquiredAt, inServiceAt, acquisitionCost, residualValue,
+            usefulLifeMonths: dto.usefulLifeMonths ?? asset.usefulLifeMonths,
+            currency: dto.currency ?? asset.currency,
+            assignedTo: dto.assignedTo === undefined ? asset.assignedTo : dto.assignedTo?.trim() || null,
+            location: dto.location === undefined ? asset.location : dto.location?.trim() || null,
+            notes: dto.notes === undefined ? asset.notes : dto.notes?.trim() || null,
+            ...(photoData !== undefined ? { photoData, photoMimeType: photoData ? dto.photoMimeType! : null, photoSize: photoData?.length ?? null } : {}),
+          },
+          select: { id: true, assetNumber: true, name: true, category: true, photoSize: true },
+        });
+        if (dto.acquiredAt) await transaction.fixedAssetMovement.updateMany({ where: { companyId, assetId: asset.id, movementType: 'ACQUISITION' }, data: { movementDate: acquiredAt } });
+        await transaction.auditLog.create({
+          data: {
+            companyId, userId, action: 'FIXED_ASSET_UPDATED',
+            details: {
+              assetId: asset.id,
+              before: { assetNumber: asset.assetNumber, name: asset.name, category: asset.category, acquisitionCost: asset.acquisitionCost.toString(), currency: asset.currency },
+              after: { assetNumber: updated.assetNumber, name: updated.name, category: updated.category, acquisitionCost: acquisitionCost.toString(), currency: dto.currency ?? asset.currency, photoUpdated: Boolean(dto.photoBase64 || dto.removePhoto) },
+            },
+          },
+        });
+        const { photoSize, ...details } = updated;
+        return { ...details, hasPhoto: photoSize !== null };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('Ce numéro d’inventaire est déjà attribué à un bien de la société.');
+      throw error;
+    }
+  }
+
+  async getPhoto(id: string, companyId: string) {
+    const asset = await this.prisma.fixedAsset.findFirst({ where: { id, companyId }, select: { photoData: true, photoMimeType: true } });
+    if (!asset?.photoData || !asset.photoMimeType) throw new NotFoundException('Aucune photo n’est enregistrée pour ce bien.');
+    return { data: Buffer.from(asset.photoData), mimeType: asset.photoMimeType };
+  }
+
+  async remove(id: string, companyId: string, userId: string) {
+    return this.prisma.$transaction(async (transaction) => {
+      const asset = await transaction.fixedAsset.findFirst({ where: { id, companyId }, include: { movements: true } });
+      if (!asset) throw new NotFoundException('Bien patrimonial introuvable.');
+      if (asset.movements.some((movement) => movement.movementType !== 'ACQUISITION')) throw new ConflictException('Ce bien possède des mouvements. Enregistrez plutôt sa sortie du patrimoine afin de conserver son historique.');
+      const inventories = await transaction.fixedAssetInventory.findMany({ where: { companyId }, select: { year: true, items: true } });
+      const recordedInventory = inventories.find((inventory) => Array.isArray(inventory.items) && inventory.items.some((item) => item && typeof item === 'object' && 'assetId' in item && item.assetId === id));
+      if (recordedInventory) throw new ConflictException(`Ce bien apparaît dans la fiche d’inventaire clôturée ${recordedInventory.year}. La suppression est bloquée pour préserver le rapport annuel.`);
+      await transaction.fixedAsset.delete({ where: { id: asset.id } });
+      await transaction.auditLog.create({ data: {
+        companyId, userId, action: 'FIXED_ASSET_DELETED',
+        details: {
+          assetId: asset.id, assetNumber: asset.assetNumber, name: asset.name, category: asset.category,
+          acquisitionCost: asset.acquisitionCost.toString(), currency: asset.currency,
+          originalQuantity: asset.originalQuantity, quantity: asset.quantity,
+          deletedMovements: asset.movements.map((movement) => ({ movementType: movement.movementType, movementDate: movement.movementDate.toISOString(), description: movement.description })),
+        },
+      } });
+      return { id, deleted: true };
+    });
   }
 
   async addMovement(
@@ -464,13 +595,18 @@ export class FixedAssetsService {
         );
       }
       if (
-        ['MAINTENANCE', 'RETURN', 'DISPOSAL'].includes(dto.movementType) &&
+        ['MAINTENANCE', 'RETURN', 'DISPOSAL', 'QUANTITY_INCREASE', 'QUANTITY_DECREASE'].includes(dto.movementType) &&
         !dto.description?.trim()
       ) {
         throw new BadRequestException(
           'Un commentaire est requis pour cet événement.',
         );
       }
+      const quantityMovement = ['QUANTITY_INCREASE', 'QUANTITY_DECREASE'].includes(dto.movementType);
+      if (quantityMovement && (!dto.quantity || !dto.description?.trim())) throw new BadRequestException('Indiquez la quantité et le motif de l’ajustement.');
+      const quantityDelta = dto.movementType === 'QUANTITY_INCREASE' ? (dto.quantity ?? 0) : dto.movementType === 'QUANTITY_DECREASE' ? -(dto.quantity ?? 0) : 0;
+      if (asset.quantity + quantityDelta < 1) throw new BadRequestException('La diminution doit laisser au moins une unité. Utilisez « Sortie du patrimoine » pour retirer le bien entièrement.');
+      if (asset.quantity + quantityDelta > 100000) throw new BadRequestException('La quantité totale ne peut pas dépasser 100 000 unités.');
 
       const nextAssignee =
         dto.movementType === 'ASSIGNMENT'
@@ -518,6 +654,7 @@ export class FixedAssetsService {
           assignedTo: nextAssignee,
           location: nextLocation,
           status: nextStatus,
+          quantity: asset.quantity + quantityDelta,
         },
       });
       if (!updated.count) {
@@ -537,6 +674,7 @@ export class FixedAssetsService {
           fromLocation: asset.location,
           toLocation: nextLocation,
           description: dto.description?.trim() || null,
+          quantityDelta: quantityDelta || null,
         },
       });
       await transaction.auditLog.create({
@@ -549,6 +687,9 @@ export class FixedAssetsService {
             assetNumber: asset.assetNumber,
             movementType: dto.movementType,
             movementId: movement.id,
+            quantityBefore: asset.quantity,
+            quantityChange: quantityDelta,
+            quantityAfter: asset.quantity + quantityDelta,
           },
         },
       });

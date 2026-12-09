@@ -2,15 +2,19 @@ import {
   Body,
   Controller,
   Get,
+  Delete,
   Param,
+  Patch,
   ParseUUIDPipe,
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import type { AuthenticatedRequest } from '../auth/authenticated-user';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -19,6 +23,7 @@ import {
   CreateFixedAssetDto,
   CreateFixedAssetMovementDto,
   SendFixedAssetReportDto,
+  UpdateFixedAssetDto,
 } from './fixed-assets.dto';
 import { FixedAssetsService } from './fixed-assets.service';
 
@@ -109,5 +114,45 @@ export class FixedAssetsController {
       request.user!.companyId,
       request.user!.sub,
     );
+  }
+
+  @Patch(':id')
+  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER)
+  update(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateFixedAssetDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.assets.update(
+      id,
+      dto,
+      request.user!.companyId,
+      request.user!.sub,
+    );
+  }
+
+  @Delete(':id')
+  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER)
+  remove(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.assets.remove(id, request.user!.companyId, request.user!.sub);
+  }
+
+  @Get(':id/photo')
+  async photo(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() request: AuthenticatedRequest,
+    @Res() response: Response,
+  ) {
+    const image = await this.assets.getPhoto(id, request.user!.companyId);
+    response.set({
+      'Content-Type': image.mimeType,
+      'Content-Length': image.data.length,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    });
+    response.send(image.data);
   }
 }

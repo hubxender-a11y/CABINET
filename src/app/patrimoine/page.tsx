@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import Image from "next/image";
 import {
   Archive,
   BadgeCheck,
@@ -8,13 +9,17 @@ import {
   CalendarDays,
   ClipboardList,
   Clock3,
+  Eye,
+  ImagePlus,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
   Send,
+  Trash2,
   Wrench,
 } from "lucide-react";
-import { apiRequest } from "@/lib/api";
+import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
 import { DocumentFooter, DocumentLetterhead } from "@/components/document-letterhead";
 import {
@@ -25,7 +30,8 @@ import {
 } from "@/lib/fixed-asset-categories";
 
 type MovementType =
-  "ASSIGNMENT" | "TRANSFER" | "MAINTENANCE" | "RETURN" | "DISPOSAL";
+  | "ASSIGNMENT" | "TRANSFER" | "MAINTENANCE" | "RETURN" | "DISPOSAL"
+  | "QUANTITY_INCREASE" | "QUANTITY_DECREASE";
 
 type AssetMovement = {
   id: string;
@@ -36,6 +42,7 @@ type AssetMovement = {
   fromLocation: string | null;
   toLocation: string | null;
   description: string | null;
+  quantityDelta?: number | null;
 };
 
 type FixedAsset = {
@@ -49,11 +56,14 @@ type FixedAsset = {
   acquisitionCost: string;
   residualValue: string;
   usefulLifeMonths: number;
+  originalQuantity: number;
+  quantity: number;
   currency: string;
   status: string;
   assignedTo: string | null;
   location: string | null;
   notes: string | null;
+  hasPhoto?: boolean;
   accumulatedDepreciation: string;
   netBookValue: string;
   movements: AssetMovement[];
@@ -83,6 +93,9 @@ type PeriodReport = {
     category: string;
     acquiredAt: string;
     inServiceAt: string;
+    usefulLifeMonths: number;
+    originalQuantity: number;
+    quantity: number;
     currency: string;
     status: string;
     assignedTo: string | null;
@@ -140,6 +153,8 @@ const movementOptions: { value: MovementType; label: string }[] = [
   { value: "MAINTENANCE", label: "Mise en maintenance" },
   { value: "RETURN", label: "Retour en service" },
   { value: "DISPOSAL", label: "Sortie du patrimoine" },
+  { value: "QUANTITY_INCREASE", label: "Augmentation de quantité" },
+  { value: "QUANTITY_DECREASE", label: "Diminution de quantité" },
 ];
 
 type PatrimoineTab = "register" | "new" | "reports" | "inventories";
@@ -167,6 +182,16 @@ function formatDate(value: string) {
   );
 }
 
+function usefulLifeProgress(inServiceAt: string, usefulLifeMonths: number, through: string) {
+  const start = new Date(inServiceAt);
+  const end = new Date(through);
+  let usedMonths = (end.getUTCFullYear() - start.getUTCFullYear()) * 12 + end.getUTCMonth() - start.getUTCMonth();
+  if (end.getUTCDate() < start.getUTCDate()) usedMonths -= 1;
+  usedMonths = Math.max(0, usedMonths);
+  const percentUsed = Math.min(100, Math.round((usedMonths / usefulLifeMonths) * 100));
+  return { usedMonths, remainingMonths: Math.max(0, usefulLifeMonths - usedMonths), percentUsed, percentRemaining: 100 - percentUsed };
+}
+
 function statusLabel(status: string) {
   return status === "ACTIVE"
     ? "En service"
@@ -183,6 +208,8 @@ function movementTypeLabel(type: string) {
     MAINTENANCE: "Maintenance",
     RETURN: "Retour en service",
     DISPOSAL: "Sortie du patrimoine",
+    QUANTITY_INCREASE: "Augmentation de quantité",
+    QUANTITY_DECREASE: "Diminution de quantité",
   };
   return labels[type] ?? type;
 }
@@ -203,6 +230,9 @@ export default function PatrimoinePage() {
   const [userRole, setUserRole] = useState("");
   const [activeTab, setActiveTab] = useState<PatrimoineTab>("register");
   const [movementAsset, setMovementAsset] = useState<FixedAsset | null>(null);
+  const [editingAsset, setEditingAsset] = useState<FixedAsset | null>(null);
+  const [detailsAsset, setDetailsAsset] = useState<FixedAsset | null>(null);
+  const [detailPhoto, setDetailPhoto] = useState<{ assetId: string; url: string } | null>(null);
   const [movementType, setMovementType] = useState<MovementType>("ASSIGNMENT");
   const [expandedAssetId, setExpandedAssetId] = useState("");
   const [assetNumber, setAssetNumber] = useState("");
@@ -216,6 +246,7 @@ export default function PatrimoinePage() {
   const [acquisitionCost, setAcquisitionCost] = useState("");
   const [residualValue, setResidualValue] = useState("0");
   const [usefulLifeMonths, setUsefulLifeMonths] = useState("60");
+  const [assetQuantity, setAssetQuantity] = useState("1");
   const [currency, setCurrency] = useState("CDF");
   const [assignedTo, setAssignedTo] = useState("");
   const [location, setLocation] = useState("");
@@ -312,29 +343,58 @@ export default function PatrimoinePage() {
       });
   }, []);
 
+  useEffect(() => {
+    if (!detailsAsset?.hasPhoto) return;
+    let active = true;
+    let objectUrl = "";
+    void apiRequestBlob(`/fixed-assets/${detailsAsset.id}/photo`)
+      .then((blob) => {
+        objectUrl = URL.createObjectURL(blob);
+        if (active) setDetailPhoto({ assetId: detailsAsset.id, url: objectUrl });
+        else URL.revokeObjectURL(objectUrl);
+      })
+      .catch(() => { if (active) setDetailPhoto(null); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [detailsAsset]);
+
   async function createAsset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const photo = formData.get("assetPhoto");
     setSaving(true);
     setError("");
     setMessage("");
     try {
+      const payload: Record<string, string | number> = {
+        assetNumber: assetNumber.trim(),
+        name: name.trim(),
+        category: category.trim(),
+        acquiredAt,
+        inServiceAt,
+        acquisitionCost,
+        residualValue,
+        usefulLifeMonths: Number(usefulLifeMonths),
+        quantity: Number(assetQuantity),
+        currency,
+        ...(serialNumber.trim() ? { serialNumber: serialNumber.trim() } : {}),
+        ...(assignedTo.trim() ? { assignedTo: assignedTo.trim() } : {}),
+        ...(location.trim() ? { location: location.trim() } : {}),
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
+      };
+      if (photo instanceof File && photo.size > 0) {
+        if (photo.size > 2 * 1024 * 1024 || !["image/jpeg", "image/png"].includes(photo.type)) throw new Error("Choisissez une photo JPG ou PNG de 2 Mo maximum.");
+        const base64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => { const dataUrl = String(reader.result ?? ""); const separator = dataUrl.indexOf(","); if (separator < 0) reject(new Error("Impossible de lire cette photo.")); else resolve(dataUrl.slice(separator + 1)); };
+          reader.onerror = () => reject(new Error("Impossible de lire cette photo."));
+          reader.readAsDataURL(photo);
+        });
+        payload.photoBase64 = base64;
+        payload.photoMimeType = photo.type;
+      }
       await apiRequest("/fixed-assets", {
         method: "POST",
-        body: JSON.stringify({
-          assetNumber: assetNumber.trim(),
-          name: name.trim(),
-          category: category.trim(),
-          acquiredAt,
-          inServiceAt,
-          acquisitionCost,
-          residualValue,
-          usefulLifeMonths: Number(usefulLifeMonths),
-          currency,
-          ...(serialNumber.trim() ? { serialNumber: serialNumber.trim() } : {}),
-          ...(assignedTo.trim() ? { assignedTo: assignedTo.trim() } : {}),
-          ...(location.trim() ? { location: location.trim() } : {}),
-          ...(notes.trim() ? { notes: notes.trim() } : {}),
-        }),
+        body: JSON.stringify(payload),
       });
       setAssetNumber("");
       setName("");
@@ -345,6 +405,7 @@ export default function PatrimoinePage() {
       setAcquisitionCost("");
       setResidualValue("0");
       setUsefulLifeMonths("60");
+      setAssetQuantity("1");
       setAssignedTo("");
       setLocation("");
       setNotes("");
@@ -362,6 +423,57 @@ export default function PatrimoinePage() {
     }
   }
 
+  async function saveAssetEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingAsset) return;
+    setSaving(true); setError(""); setMessage("");
+    const formData = new FormData(event.currentTarget);
+    const photo = formData.get("photo");
+    const removePhoto = formData.get("removePhoto") === "on";
+    try {
+      const payload: Record<string, string | number | boolean> = {
+        assetNumber: String(formData.get("assetNumber") ?? "").trim(),
+        name: String(formData.get("name") ?? "").trim(),
+        category: String(formData.get("category") ?? "").trim(),
+        serialNumber: String(formData.get("serialNumber") ?? "").trim(),
+        acquiredAt: String(formData.get("acquiredAt") ?? ""),
+        inServiceAt: String(formData.get("inServiceAt") ?? ""),
+        acquisitionCost: String(formData.get("acquisitionCost") ?? ""),
+        residualValue: String(formData.get("residualValue") ?? ""),
+        usefulLifeMonths: Number(formData.get("usefulLifeMonths")),
+        currency: String(formData.get("currency") ?? "CDF"),
+        assignedTo: String(formData.get("assignedTo") ?? "").trim(),
+        location: String(formData.get("location") ?? "").trim(),
+        notes: String(formData.get("notes") ?? "").trim(),
+        ...(removePhoto ? { removePhoto: true } : {}),
+      };
+      if (photo instanceof File && photo.size > 0) {
+        if (photo.size > 2 * 1024 * 1024 || !["image/jpeg", "image/png"].includes(photo.type)) throw new Error("Choisissez une photo JPG ou PNG de 2 Mo maximum.");
+        const base64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => { const dataUrl = String(reader.result ?? ""); const separator = dataUrl.indexOf(","); if (separator < 0) reject(new Error("Impossible de lire cette photo.")); else resolve(dataUrl.slice(separator + 1)); };
+          reader.onerror = () => reject(new Error("Impossible de lire cette photo.")); reader.readAsDataURL(photo);
+        });
+        payload.photoBase64 = base64; payload.photoMimeType = photo.type; delete payload.removePhoto;
+      }
+      await apiRequest(`/fixed-assets/${editingAsset.id}`, { method: "PATCH", body: JSON.stringify(payload) });
+      setEditingAsset(null); setMessage("La fiche du bien a été mise à jour."); await loadAssets();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Impossible de modifier ce bien.");
+    } finally { setSaving(false); }
+  }
+
+  async function deleteAsset(asset: FixedAsset) {
+    if (!window.confirm(`Supprimer le bien ${asset.assetNumber} · ${asset.name} ? Cette action sera inscrite au journal d’audit. Les biens avec mouvements ou inventaire clôturé ne peuvent pas être supprimés.`)) return;
+    setError(""); setMessage("");
+    try {
+      await apiRequest(`/fixed-assets/${asset.id}`, { method: "DELETE" });
+      setMessage("Le bien a été supprimé du registre."); await loadAssets();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Impossible de supprimer ce bien.");
+    }
+  }
+
   async function saveMovement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!movementAsset) return;
@@ -372,6 +484,7 @@ export default function PatrimoinePage() {
     const assignee = String(formData.get("assignedTo") ?? "").trim();
     const destination = String(formData.get("location") ?? "").trim();
     const description = movementDescription.trim();
+    const quantity = Number(formData.get("quantity"));
     try {
       await apiRequest(`/fixed-assets/${movementAsset.id}/movements`, {
         method: "POST",
@@ -380,6 +493,7 @@ export default function PatrimoinePage() {
           movementDate,
           ...(movementType === "ASSIGNMENT" ? { assignedTo: assignee } : {}),
           ...(movementType === "TRANSFER" ? { location: destination } : {}),
+          ...(["QUANTITY_INCREASE", "QUANTITY_DECREASE"].includes(movementType) ? { quantity } : {}),
           ...(description ? { description } : {}),
         }),
       });
@@ -562,7 +676,7 @@ export default function PatrimoinePage() {
     const asset = assets.find((item) => item.id === assetId);
     setInventoryDraftItems((current) => {
       const draft = current[assetId] ?? {
-        quantity: "1",
+        quantity: String(asset?.quantity ?? 1),
         condition: "" as const,
         location: asset?.location ?? "",
         observation: asset?.notes ?? "",
@@ -600,6 +714,7 @@ export default function PatrimoinePage() {
     [asset.assetNumber, asset.name, asset.category, asset.serialNumber, asset.assignedTo, asset.location]
       .join(" ").toLocaleLowerCase("fr").includes(search),
   );
+  const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
   for (const asset of assets) {
     if (asset.status === "DISPOSED") continue;
@@ -756,7 +871,7 @@ export default function PatrimoinePage() {
         <div className="asset-annual-table-wrap">
           <table className="asset-annual-table"><thead><tr><th>N°</th><th>Désignation / catégorie</th><th>Qté constatée</th><th>État physique</th><th>Localisation</th><th>Observation</th></tr></thead>
             <tbody>{eligibleInventoryAssets.map((asset, index) => {
-              const draft = inventoryDraftItems[asset.id] ?? { quantity: "1", condition: "" as const, location: asset.location ?? "", observation: "" };
+              const draft = inventoryDraftItems[asset.id] ?? { quantity: String(asset.quantity), condition: "" as const, location: asset.location ?? "", observation: "" };
               return <tr key={asset.id}><td>{index + 1}</td><td><strong>{asset.name}</strong><small>{asset.assetNumber} · {asset.category}</small></td>
                 <td><input aria-label={`Quantité constatée pour ${asset.name}`} type="number" min="1" max="9999" step="1" value={draft.quantity} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "quantity", event.target.value)} /></td>
                 <td><select aria-label={`État physique de ${asset.name}`} value={draft.condition} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "condition", event.target.value)}><option value="">À constater</option>{physicalConditionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></td>
@@ -814,14 +929,17 @@ export default function PatrimoinePage() {
               ))}
               {!Object.keys(periodReport.totals).length && <p>Aucun bien acquis avant la clôture de cette période.</p>}
             </div>
+            {periodReport.assets.some((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, periodReport.through).percentUsed >= 80) && <p role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">Alerte : {periodReport.assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, periodReport.through).percentUsed >= 80).length} bien(s) ont consommé au moins 80 % de leur durée prévue.</p>}
             <div className="overflow-x-auto">
               <table className="asset-period-table">
-                <thead><tr><th>N° inventaire</th><th>Matériel</th><th>État à la clôture</th><th>Affectation / lieu</th><th>Acquisition</th><th>Mise en service</th><th>Valeur nette indicative</th></tr></thead>
+                <thead><tr><th>N° inventaire</th><th>Matériel</th><th>Quantité restante</th><th>État à la clôture</th><th>Durée utilisée / restante</th><th>Affectation / lieu</th><th>Acquisition</th><th>Mise en service</th><th>Valeur nette indicative</th></tr></thead>
                 <tbody>{periodReport.assets.map((asset) => (
                   <tr key={asset.id}>
                     <td>{asset.assetNumber}</td>
                     <td><strong>{asset.name}</strong><small>{asset.category}</small></td>
+                    <td>{asset.quantity} / {asset.originalQuantity}<small>{asset.quantity < asset.originalQuantity ? `${asset.originalQuantity - asset.quantity} unité(s) diminuée(s)` : "Aucune diminution"}</small></td>
                     <td>{statusLabel(asset.status)}</td>
+                    <td>{(() => { const progress = usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, periodReport.through); return <><strong className={progress.percentUsed >= 80 ? "text-amber-800" : ""}>{progress.percentUsed}% utilisé · {progress.percentRemaining}% restant</strong><small>{Math.floor(progress.remainingMonths / 12)} an(s) et {progress.remainingMonths % 12} mois restants{progress.percentUsed >= 80 && asset.status !== "DISPOSED" ? " · À surveiller" : ""}</small></>; })()}</td>
                     <td>{[asset.assignedTo, asset.location].filter(Boolean).join(" · ") || "Non affecté"}</td>
                     <td>{formatDate(asset.acquiredAt)}</td>
                     <td>{formatDate(asset.inServiceAt)}</td>
@@ -968,6 +1086,10 @@ export default function PatrimoinePage() {
               />
               <span className="block text-xs font-normal text-slate-500">Début du calcul d’amortissement indicatif.</span>
             </label>
+            <label className="space-y-2 text-sm font-medium text-slate-700">Quantité initiale *
+              <input required type="number" min="1" max="100000" step="1" value={assetQuantity} onChange={(event) => setAssetQuantity(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
+              <span className="block text-xs font-normal text-slate-500">Les diminutions seront suivies dans les mouvements.</span>
+            </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Coût d’acquisition *
               <input
@@ -1045,6 +1167,9 @@ export default function PatrimoinePage() {
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
               />
             </label>
+            <label className="space-y-2 text-sm font-medium text-slate-700 sm:col-span-2 xl:col-span-4">Photo du matériel · JPG ou PNG, 2 Mo maximum
+              <input type="file" name="assetPhoto" accept="image/jpeg,image/png" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm" />
+            </label>
             <div className="flex items-end gap-2 sm:col-span-2 xl:col-span-4">
               <button
                 type="submit"
@@ -1101,6 +1226,7 @@ export default function PatrimoinePage() {
             </select>
           </label>
         </div>
+        {agingAssets.length > 0 && <p role="status" className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">À surveiller : {agingAssets.length} bien(s) ont consommé au moins 80 % de leur durée prévue. Planifiez un entretien ou un remplacement.</p>}
         {loading ? (
           <p className="p-8 text-center text-sm text-slate-500">
             Chargement du patrimoine…
@@ -1122,6 +1248,7 @@ export default function PatrimoinePage() {
                       {asset.assignedTo ?? "Non affecté"} ·{" "}
                       {asset.location ?? "Lieu non précisé"}
                     </p>
+                    <p className="mt-1 text-xs text-slate-500">{asset.quantity} unité(s) restante(s) / {asset.originalQuantity} à l’origine{asset.quantity < asset.originalQuantity ? ` · ${asset.originalQuantity - asset.quantity} diminuée(s)` : ""}</p>
                   </div>
                   <div>
                     <p className="text-xs text-slate-500">
@@ -1153,8 +1280,11 @@ export default function PatrimoinePage() {
                       {statusLabel(asset.status)} · {asset.usefulLifeMonths}{" "}
                       mois
                     </p>
+                    {(() => { const progress = usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt); return <div className="mt-2 max-w-40" aria-label={`${progress.percentUsed}% de durée utilisée, ${progress.percentRemaining}% restante`}><div className="mb-1 flex justify-between text-[11px] text-slate-500"><span>Utilisé / restant</span><strong className={progress.percentUsed >= 80 ? "text-amber-800" : "text-slate-700"}>{progress.percentUsed}% / {progress.percentRemaining}%</strong></div><div className="h-1.5 overflow-hidden rounded-full bg-slate-200"><div className={`h-full rounded-full ${progress.percentUsed >= 80 ? "bg-amber-500" : "bg-blue-600"}`} style={{ width: `${progress.percentUsed}%` }} /></div><p className={`mt-1 text-[11px] ${progress.percentUsed >= 80 ? "font-medium text-amber-800" : "text-slate-500"}`}>{Math.floor(progress.remainingMonths / 12)} an(s), {progress.remainingMonths % 12} mois restants{progress.percentUsed >= 80 ? " · À surveiller" : ""}</p></div>; })()}
                   </div>
                   <div className="flex items-center gap-1">
+                    <button type="button" onClick={() => setDetailsAsset(asset)} aria-label={`Voir les détails de ${asset.name}`} title="Voir les détails" className="rounded-lg p-2 text-slate-500 hover:bg-blue-50 hover:text-blue-700"><Eye className="h-4 w-4" /></button>
+                    {["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) && <><button type="button" onClick={() => setEditingAsset(asset)} aria-label={`Modifier ${asset.name}`} title="Modifier" className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700"><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => void deleteAsset(asset)} aria-label={`Supprimer ${asset.name}`} title="Supprimer" className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></>}
                     {asset.status !== "DISPOSED" &&
                       [
                         "COMPANY_ADMIN",
@@ -1214,6 +1344,7 @@ export default function PatrimoinePage() {
                               {movement.description
                                 ? ` · ${movement.description}`
                                 : ""}
+                              {movement.quantityDelta ? ` · ${movement.quantityDelta > 0 ? "+" : ""}${movement.quantityDelta} unité(s)` : ""}
                             </span>
                             <span>
                               {formatDate(movement.movementDate)}
@@ -1250,6 +1381,42 @@ export default function PatrimoinePage() {
         )}
       </section>}
 
+      {editingAsset && ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) && (
+        <div role="dialog" aria-modal="true" aria-labelledby="asset-edit-title" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">
+          <form key={editingAsset.id} onSubmit={saveAssetEdit} className="my-auto grid w-full max-w-4xl gap-4 rounded-2xl bg-white p-5 shadow-2xl sm:grid-cols-2">
+            <div className="sm:col-span-2"><h2 id="asset-edit-title" className="text-lg font-semibold text-slate-900">Modifier le matériel</h2><p className="mt-1 text-sm text-slate-500">{editingAsset.assetNumber} · Les changements sont inscrits au journal d’audit.</p></div>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">N° d’inventaire<input required minLength={2} maxLength={60} name="assetNumber" defaultValue={editingAsset.assetNumber} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Désignation<input required minLength={2} maxLength={180} name="name" defaultValue={editingAsset.name} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Catégorisation<input required minLength={2} maxLength={80} name="category" defaultValue={editingAsset.category} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">N° de série<input maxLength={120} name="serialNumber" defaultValue={editingAsset.serialNumber ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Affecté à<input maxLength={160} name="assignedTo" defaultValue={editingAsset.assignedTo ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Lieu<input maxLength={160} name="location" defaultValue={editingAsset.location ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Date d’acquisition<input required type="date" max={today || undefined} name="acquiredAt" defaultValue={editingAsset.acquiredAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Mise en service<input required type="date" max={today || undefined} name="inServiceAt" defaultValue={editingAsset.inServiceAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Coût d’acquisition<input required type="number" min="0.01" step="0.01" name="acquisitionCost" defaultValue={editingAsset.acquisitionCost} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Valeur résiduelle<input required type="number" min="0" step="0.01" name="residualValue" defaultValue={editingAsset.residualValue} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Durée d’utilisation (mois)<input required type="number" min="12" max="600" step="1" name="usefulLifeMonths" defaultValue={editingAsset.usefulLifeMonths} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Devise<select name="currency" defaultValue={editingAsset.currency} className="rounded-xl border border-slate-200 px-3 py-2.5"><option value="CDF">CDF</option><option value="USD">USD</option></select></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Notes<textarea maxLength={1000} rows={3} name="notes" defaultValue={editingAsset.notes ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Photo du matériel · JPG ou PNG, 2 Mo max<input type="file" name="photo" accept="image/jpeg,image/png" className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />{editingAsset.hasPhoto && <span className="text-xs text-slate-500">Une photo est déjà enregistrée. La nouvelle la remplacera.</span>}</label>
+            {editingAsset.hasPhoto && <label className="flex items-center gap-2 text-sm text-slate-600 sm:col-span-2"><input type="checkbox" name="removePhoto" /> Supprimer la photo actuelle</label>}
+            <div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={() => setEditingAsset(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm">Annuler</button><button type="submit" disabled={saving} className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">{saving ? "Enregistrement…" : "Enregistrer les modifications"}</button></div>
+          </form>
+        </div>
+      )}
+
+      {detailsAsset && <div role="dialog" aria-modal="true" aria-labelledby="asset-details-title" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">
+        <section className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+          <div className="flex items-start justify-between border-b border-slate-100 p-5"><div><p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Fiche du matériel</p><h2 id="asset-details-title" className="mt-1 text-xl font-semibold text-slate-900">{detailsAsset.name}</h2><p className="mt-1 text-sm text-slate-500">{detailsAsset.assetNumber} · {detailsAsset.category}</p></div><button type="button" onClick={() => setDetailsAsset(null)} className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">Fermer</button></div>
+          <div className="grid gap-5 p-5 md:grid-cols-[220px_1fr]">
+            <div className="flex min-h-44 items-center justify-center overflow-hidden rounded-xl bg-slate-100">{detailPhoto?.assetId === detailsAsset.id ? <Image src={detailPhoto.url} alt={`Photo de ${detailsAsset.name}`} width={640} height={480} unoptimized className="h-full max-h-64 w-full object-cover" /> : <div className="p-6 text-center text-sm text-slate-500"><ImagePlus className="mx-auto mb-2 h-7 w-7 text-slate-400" />{detailsAsset.hasPhoto ? "Chargement de la photo…" : "Aucune photo enregistrée"}</div>}</div>
+            <dl className="grid content-start gap-x-4 gap-y-3 sm:grid-cols-2">{[["État", statusLabel(detailsAsset.status)], ["Quantité restante", `${detailsAsset.quantity} unité(s)`], ["Quantité initiale", `${detailsAsset.originalQuantity} unité(s)`], ["Quantité diminuée", `${Math.max(0, detailsAsset.originalQuantity - detailsAsset.quantity)} unité(s)`], ["N° de série", detailsAsset.serialNumber || "—"], ["Affecté à", detailsAsset.assignedTo || "Non affecté"], ["Lieu", detailsAsset.location || "Non précisé"], ["Acquisition", formatDate(detailsAsset.acquiredAt)], ["Mise en service", formatDate(detailsAsset.inServiceAt)], ["Coût d’acquisition", formatAmount(detailsAsset.acquisitionCost, detailsAsset.currency)], ["Amortissement estimé", formatAmount(detailsAsset.accumulatedDepreciation, detailsAsset.currency)], ["Valeur nette indicative", formatAmount(detailsAsset.netBookValue, detailsAsset.currency)], ["Durée prévue", `${detailsAsset.usefulLifeMonths} mois`]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-sm font-medium text-slate-800">{value}</dd></div>)}</dl>
+          </div>
+          {detailsAsset.notes && <div className="border-t border-slate-100 px-5 py-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Notes</h3><p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{detailsAsset.notes}</p></div>}
+          {detailsAsset.movements.length > 0 && <div className="border-t border-slate-100 px-5 py-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Derniers mouvements</h3><ul className="mt-2 space-y-2">{detailsAsset.movements.slice(0, 5).map((movement) => <li key={movement.id} className="flex justify-between gap-3 text-xs text-slate-600"><span>{movementTypeLabel(movement.movementType)}{movement.quantityDelta ? ` · ${movement.quantityDelta > 0 ? "+" : ""}${movement.quantityDelta} unité(s)` : ""}{movement.description ? ` · ${movement.description}` : ""}</span><span>{formatDate(movement.movementDate)}</span></li>)}</ul></div>}
+        </section>
+      </div>}
+
       {movementAsset &&
         ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(
           userRole,
@@ -1285,7 +1452,7 @@ export default function PatrimoinePage() {
                   className="w-full rounded-xl border border-slate-200 px-3 py-2.5"
                 >
                   {movementOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
+                    <option key={option.value} value={option.value} disabled={option.value === "QUANTITY_DECREASE" && movementAsset.quantity <= 1}>
                       {option.label}
                     </option>
                   ))}
@@ -1302,6 +1469,7 @@ export default function PatrimoinePage() {
                   className="w-full rounded-xl border border-slate-200 px-3 py-2.5"
                 />
               </label>
+              {["QUANTITY_INCREASE", "QUANTITY_DECREASE"].includes(movementType) && <label className="block space-y-2 text-sm font-medium text-slate-700">Quantité à {movementType === "QUANTITY_INCREASE" ? "ajouter" : "retirer"} · {movementAsset.quantity} restante(s)<input required type="number" name="quantity" min="1" max={movementType === "QUANTITY_DECREASE" ? movementAsset.quantity - 1 : 100000 - movementAsset.quantity} step="1" defaultValue="1" className="w-full rounded-xl border border-slate-200 px-3 py-2.5" /></label>}
               {movementType === "ASSIGNMENT" && (
                 <label className="block space-y-2 text-sm font-medium text-slate-700">
                   Affecter à *
@@ -1325,7 +1493,7 @@ export default function PatrimoinePage() {
                   />
                 </label>
               )}
-              {["MAINTENANCE", "RETURN", "DISPOSAL"].includes(movementType) && (
+              {["MAINTENANCE", "RETURN", "DISPOSAL", "QUANTITY_INCREASE", "QUANTITY_DECREASE"].includes(movementType) && (
                 <label className="block space-y-2 text-sm font-medium text-slate-700">
                   Commentaire requis *
                   <textarea
