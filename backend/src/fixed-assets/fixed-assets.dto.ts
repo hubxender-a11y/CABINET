@@ -1,15 +1,19 @@
 import {
+  IsArray,
   IsDateString,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
 const moneyAmount = /^\d{1,16}(?:\.\d{1,2})?$/;
 const assetCurrencies = ['CDF', 'USD'] as const;
@@ -112,4 +116,54 @@ export class SendFixedAssetReportDto {
   @IsString()
   @MaxLength(1000)
   note: string;
+}
+
+const physicalConditions = ['TB', 'B', 'MR', 'MD'] as const;
+
+export class FixedAssetInventoryItemDto {
+  @IsUUID()
+  assetId: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(9999)
+  quantity: number;
+
+  @IsIn(physicalConditions)
+  condition: (typeof physicalConditions)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  location?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  observation?: string;
+}
+
+export class CreateFixedAssetInventoryDto {
+  @IsInt()
+  @Min(2000)
+  @Max(2100)
+  year: number;
+
+  @IsDateString()
+  inventoryDate: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(180)
+  site: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => FixedAssetInventoryItemDto)
+  items: FixedAssetInventoryItemDto[];
 }

@@ -15,6 +15,7 @@ import type { AuthenticatedRequest } from '../auth/authenticated-user';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import {
+  CreateFixedAssetInventoryDto,
   CreateFixedAssetDto,
   CreateFixedAssetMovementDto,
   SendFixedAssetReportDto,
@@ -31,6 +32,32 @@ export class FixedAssetsController {
   @Get()
   list(@Req() request: AuthenticatedRequest) {
     return this.assets.list(request.user!.companyId);
+  }
+
+  @Get('inventories')
+  listInventories(@Req() request: AuthenticatedRequest) {
+    return this.assets.listInventories(request.user!.companyId);
+  }
+
+  @Post('inventories')
+  @Roles(
+    UserRole.COMPANY_ADMIN,
+    UserRole.ACCOUNTANT,
+    UserRole.FINANCE_MANAGER,
+    UserRole.MANAGING_PARTNER,
+    UserRole.PLATFORM_MANAGING_PARTNER,
+    UserRole.PLATFORM_SUPER_ADMIN,
+  )
+  closeInventory(
+    @Body() dto: CreateFixedAssetInventoryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.assets.closeInventory(
+      dto,
+      request.user!.companyId,
+      request.user!.sub,
+      request.user!.name,
+    );
   }
 
   @Get('report')

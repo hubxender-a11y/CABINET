@@ -6,6 +6,7 @@ import {
   BadgeCheck,
   Building2,
   CalendarDays,
+  ClipboardList,
   Clock3,
   Plus,
   Printer,
@@ -90,6 +91,49 @@ type PeriodReport = {
   }>;
 };
 
+type PhysicalCondition = "TB" | "B" | "MR" | "MD";
+type InventoryItemDraft = {
+  quantity: string;
+  condition: PhysicalCondition | "";
+  location: string;
+  observation: string;
+};
+type FixedAssetInventoryItem = {
+  assetId: string;
+  assetNumber: string;
+  name: string;
+  category: string;
+  serialNumber: string | null;
+  quantity: number;
+  acquiredAt: string;
+  acquisitionYear: number;
+  condition: PhysicalCondition;
+  conditionLabel: string;
+  value: string;
+  currency: string;
+  assignedTo: string | null;
+  location: string;
+  observation: string;
+};
+type FixedAssetInventory = {
+  id: string;
+  year: number;
+  inventoryDate: string;
+  site: string;
+  note: string | null;
+  itemCount: number;
+  items: FixedAssetInventoryItem[];
+  createdByName: string;
+  createdAt: string;
+};
+
+const physicalConditionOptions: { value: PhysicalCondition; label: string }[] = [
+  { value: "TB", label: "TB · Très bon" },
+  { value: "B", label: "B · Bon" },
+  { value: "MR", label: "MR · À réparer" },
+  { value: "MD", label: "MD · À déclasser" },
+];
+
 const movementOptions: { value: MovementType; label: string }[] = [
   { value: "ASSIGNMENT", label: "Affectation à un membre" },
   { value: "TRANSFER", label: "Transfert de bureau" },
@@ -98,7 +142,7 @@ const movementOptions: { value: MovementType; label: string }[] = [
   { value: "DISPOSAL", label: "Sortie du patrimoine" },
 ];
 
-type PatrimoineTab = "register" | "new" | "reports";
+type PatrimoineTab = "register" | "new" | "reports" | "inventories";
 
 function subscribeToLocation(onChange: () => void) {
   window.addEventListener("popstate", onChange);
@@ -189,6 +233,17 @@ export default function PatrimoinePage() {
   const [sendingPeriodReport, setSendingPeriodReport] = useState(false);
   const [periodError, setPeriodError] = useState("");
   const [periodMessage, setPeriodMessage] = useState("");
+  const [inventories, setInventories] = useState<FixedAssetInventory[]>([]);
+  const [inventoriesLoading, setInventoriesLoading] = useState(false);
+  const [inventoryError, setInventoryError] = useState("");
+  const [inventorySaving, setInventorySaving] = useState(false);
+  const [inventoryYear, setInventoryYear] = useState("");
+  const [inventoryDate, setInventoryDate] = useState("");
+  const [inventorySite, setInventorySite] = useState("Siège social de la société");
+  const [inventoryNote, setInventoryNote] = useState("");
+  const [inventoryDraftItems, setInventoryDraftItems] = useState<Record<string, InventoryItemDraft>>({});
+  const [selectedInventory, setSelectedInventory] = useState<FixedAssetInventory | null>(null);
+  const [annualPrintInventory, setAnnualPrintInventory] = useState<FixedAssetInventory | null>(null);
 
   const loadAssets = useCallback(async () => {
     setLoading(true);
@@ -206,9 +261,29 @@ export default function PatrimoinePage() {
     }
   }, []);
 
+  const loadInventories = useCallback(async () => {
+    setInventoriesLoading(true);
+    setInventoryError("");
+    try {
+      setInventories(await apiRequest<FixedAssetInventory[]>("/fixed-assets/inventories"));
+    } catch (requestError) {
+      setInventoryError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Impossible de charger les fiches annuelles.",
+      );
+    } finally {
+      setInventoriesLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void Promise.resolve().then(loadAssets);
   }, [loadAssets]);
+
+  useEffect(() => {
+    void Promise.resolve().then(loadInventories);
+  }, [loadInventories]);
 
   useEffect(() => {
     if (!reportPeriod) return;
@@ -349,6 +424,153 @@ export default function PatrimoinePage() {
     window.setTimeout(cleanUp, 5000);
   }
 
+  function makeDraftInventory(): FixedAssetInventory | null {
+    const dateForInventory = inventoryDate || today;
+    const year = Number(inventoryYear || dateForInventory.slice(0, 4));
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      setInventoryError("Saisissez une année d’inventaire valide.");
+      return null;
+    }
+    if (!dateForInventory || dateForInventory.slice(0, 4) !== String(year)) {
+      setInventoryError("La date de comptage doit appartenir à l’année choisie.");
+      return null;
+    }
+    if (!inventorySite.trim()) {
+      setInventoryError("Indiquez le site où l’inventaire a été effectué.");
+      return null;
+    }
+    const countedAssets = assets.filter(
+      (asset) => asset.acquiredAt.slice(0, 10) <= dateForInventory,
+    );
+    if (!countedAssets.length) {
+      setInventoryError("Aucune immobilisation n’est enregistrée à cette date.");
+      return null;
+    }
+    const missingCondition = countedAssets.find(
+      (asset) => !inventoryDraftItems[asset.id]?.condition,
+    );
+    if (missingCondition) {
+      setInventoryError(`Renseignez l’état physique de « ${missingCondition.name} » avant de continuer.`);
+      return null;
+    }
+    const invalidQuantity = countedAssets.find((asset) => {
+      const quantity = Number(inventoryDraftItems[asset.id]?.quantity);
+      return !Number.isInteger(quantity) || quantity < 1 || quantity > 9999;
+    });
+    if (invalidQuantity) {
+      setInventoryError(`Vérifiez la quantité de « ${invalidQuantity.name} » (nombre entier de 1 à 9 999).`);
+      return null;
+    }
+
+    const conditionLabels: Record<PhysicalCondition, string> = {
+      TB: "Très bon",
+      B: "Bon",
+      MR: "Mauvais · à réparer",
+      MD: "Mauvais · à déclasser",
+    };
+    return {
+      id: "draft",
+      year,
+      inventoryDate: `${dateForInventory}T00:00:00.000Z`,
+      site: inventorySite.trim(),
+      note: inventoryNote.trim() || null,
+      itemCount: countedAssets.length,
+      createdByName: "Aperçu avant clôture",
+      createdAt: `${dateForInventory}T00:00:00.000Z`,
+      items: countedAssets.map((asset) => {
+        const item = inventoryDraftItems[asset.id];
+        return {
+          assetId: asset.id,
+          assetNumber: asset.assetNumber,
+          name: asset.name,
+          category: asset.category,
+          serialNumber: asset.serialNumber,
+          quantity: Number(item.quantity),
+          acquiredAt: asset.acquiredAt,
+          acquisitionYear: new Date(asset.acquiredAt).getUTCFullYear(),
+          condition: item.condition as PhysicalCondition,
+          conditionLabel: conditionLabels[item.condition as PhysicalCondition],
+          value: asset.acquisitionCost,
+          currency: asset.currency,
+          assignedTo: asset.assignedTo,
+          location: item.location.trim() || "Local à préciser",
+          observation: item.observation.trim(),
+        };
+      }),
+    };
+  }
+
+  function printAnnualInventory(inventory: FixedAssetInventory) {
+    setSelectedInventory(inventory);
+    setAnnualPrintInventory(inventory);
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => {
+        document.body.classList.add("print-asset-annual-inventory-mode");
+        const cleanUp = () => document.body.classList.remove("print-asset-annual-inventory-mode");
+        window.addEventListener("afterprint", cleanUp, { once: true });
+        window.print();
+        window.setTimeout(cleanUp, 5000);
+      }),
+    );
+  }
+
+  function previewAnnualInventory() {
+    setInventoryError("");
+    const draft = makeDraftInventory();
+    if (draft) printAnnualInventory(draft);
+  }
+
+  async function closeAnnualInventory() {
+    setInventoryError("");
+    const draft = makeDraftInventory();
+    if (!draft) return;
+    if (inventories.some((inventory) => inventory.year === draft.year)) {
+      setInventoryError(`L’inventaire ${draft.year} est déjà clôturé. Consultez sa fiche dans le registre annuel.`);
+      return;
+    }
+    if (!window.confirm(`Clôturer la fiche d’inventaire des immobilisations ${draft.year} ? Le relevé sera figé et ne pourra pas être remplacé pour cette année.`)) return;
+
+    setInventorySaving(true);
+    try {
+      const closed = await apiRequest<FixedAssetInventory>("/fixed-assets/inventories", {
+        method: "POST",
+        body: JSON.stringify({
+          year: draft.year,
+          inventoryDate: inventoryDate || today,
+          site: draft.site,
+          note: draft.note,
+          items: draft.items.map((item) => ({
+            assetId: item.assetId,
+            quantity: item.quantity,
+            condition: item.condition,
+            location: item.location,
+            observation: item.observation,
+          })),
+        }),
+      });
+      setInventories((current) => [closed, ...current.filter((item) => item.id !== closed.id)].sort((a, b) => b.year - a.year));
+      setSelectedInventory(closed);
+      setMessage(`La fiche d’inventaire ${closed.year} est clôturée et enregistrée.`);
+    } catch (requestError) {
+      setInventoryError(requestError instanceof Error ? requestError.message : "Impossible d’enregistrer la clôture annuelle.");
+    } finally {
+      setInventorySaving(false);
+    }
+  }
+
+  function updateInventoryDraftItem(assetId: string, field: keyof InventoryItemDraft, value: string) {
+    const asset = assets.find((item) => item.id === assetId);
+    setInventoryDraftItems((current) => {
+      const draft = current[assetId] ?? {
+        quantity: "1",
+        condition: "" as const,
+        location: asset?.location ?? "",
+        observation: asset?.notes ?? "",
+      };
+      return { ...current, [assetId]: { ...draft, [field]: value } };
+    });
+  }
+
   const activeCount = assets.filter(
     (asset) => asset.status === "ACTIVE",
   ).length;
@@ -383,6 +605,12 @@ export default function PatrimoinePage() {
     if (asset.status === "DISPOSED") continue;
     activeValues.set(asset.currency, (activeValues.get(asset.currency) ?? 0) + Number(asset.netBookValue));
   }
+  const canCloseInventory = ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER", "PLATFORM_SUPER_ADMIN"].includes(userRole);
+  const effectiveInventoryDate = inventoryDate || today;
+  const effectiveInventoryYear = Number(inventoryYear || effectiveInventoryDate.slice(0, 4));
+  const inventoryAlreadyClosed = inventories.some((inventory) => inventory.year === effectiveInventoryYear);
+  const eligibleInventoryAssets = assets.filter((asset) => asset.acquiredAt.slice(0, 10) <= effectiveInventoryDate);
+  const closedInventory = selectedInventory ?? inventories[0] ?? null;
 
   return (
     <div className="space-y-6">
@@ -506,7 +734,48 @@ export default function PatrimoinePage() {
         <button type="button" role="tab" id="asset-tab-reports" aria-selected={activeTab === "reports"} aria-controls="asset-panel-reports" onClick={() => setActiveTab("reports")} className={`asset-tab ${activeTab === "reports" ? "is-active" : ""}`}>
           <Printer className="h-4 w-4" /> États & impressions
         </button>
+        <button type="button" role="tab" id="asset-tab-inventories" aria-selected={activeTab === "inventories"} aria-controls="asset-panel-inventories" onClick={() => { setActiveTab("inventories"); if (!inventoryDate && today) setInventoryDate(today); if (!inventoryYear && today) setInventoryYear(today.slice(0, 4)); }} className={`asset-tab ${activeTab === "inventories" ? "is-active" : ""}`}>
+          <ClipboardList className="h-4 w-4" /> Fiches annuelles <span>{inventories.length}</span>
+        </button>
       </nav>
+
+      {activeTab === "inventories" && <section id="asset-panel-inventories" role="tabpanel" aria-labelledby="asset-tab-inventories" className="asset-annual-inventory">
+        <div className="asset-annual-heading">
+          <div><p className="asset-page-eyebrow">Inventaire physique · immobilisations</p><h2>Fiche annuelle d’inventaire</h2><p>Comptez les biens, indiquez leur état réel et leur localisation, puis clôturez la fiche de l’exercice.</p></div>
+          <span className="asset-annual-badge">Clôture par exercice</span>
+        </div>
+        {inventoryError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{inventoryError}</p>}
+        {message && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
+        <div className="asset-annual-form">
+          <label>Exercice<input type="number" min="2000" max="2100" value={inventoryYear || today.slice(0, 4)} onChange={(event) => { setInventoryYear(event.target.value); setInventoryError(""); }} /></label>
+          <label>Date du comptage<input type="date" value={effectiveInventoryDate} max={today || undefined} onChange={(event) => { setInventoryDate(event.target.value); setInventoryYear(event.target.value.slice(0, 4)); setInventoryError(""); }} /></label>
+          <label className="asset-annual-site">Site / local inventorié<input maxLength={120} value={inventorySite} onChange={(event) => setInventorySite(event.target.value)} placeholder="Ex. Siège social · bureau comptable" /></label>
+          <label className="asset-annual-note">Note de clôture <span>(facultatif)</span><input maxLength={500} value={inventoryNote} onChange={(event) => setInventoryNote(event.target.value)} placeholder="Écarts, biens manquants ou réserves" /></label>
+        </div>
+        {inventoryAlreadyClosed && <p className="asset-annual-locked"><Archive className="h-4 w-4" /> La fiche {effectiveInventoryYear} est clôturée et conservée comme archive. Vous pouvez la consulter et l’imprimer ci-dessous.</p>}
+        <div className="asset-annual-table-wrap">
+          <table className="asset-annual-table"><thead><tr><th>N°</th><th>Désignation / catégorie</th><th>Qté constatée</th><th>État physique</th><th>Localisation</th><th>Observation</th></tr></thead>
+            <tbody>{eligibleInventoryAssets.map((asset, index) => {
+              const draft = inventoryDraftItems[asset.id] ?? { quantity: "1", condition: "" as const, location: asset.location ?? "", observation: "" };
+              return <tr key={asset.id}><td>{index + 1}</td><td><strong>{asset.name}</strong><small>{asset.assetNumber} · {asset.category}</small></td>
+                <td><input aria-label={`Quantité constatée pour ${asset.name}`} type="number" min="1" max="9999" step="1" value={draft.quantity} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "quantity", event.target.value)} /></td>
+                <td><select aria-label={`État physique de ${asset.name}`} value={draft.condition} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "condition", event.target.value)}><option value="">À constater</option>{physicalConditionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></td>
+                <td><input aria-label={`Localisation de ${asset.name}`} maxLength={120} value={draft.location} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "location", event.target.value)} placeholder="Bureau / local" /></td>
+                <td><input aria-label={`Observation sur ${asset.name}`} maxLength={500} value={draft.observation} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "observation", event.target.value)} placeholder="État, numéro de série…" /></td></tr>;
+            })}</tbody>
+          </table>
+          {!eligibleInventoryAssets.length && <p className="asset-period-empty">Aucun matériel enregistré à la date de comptage.</p>}
+        </div>
+        <div className="asset-annual-actions">
+          <span>{eligibleInventoryAssets.length} bien(s) à contrôler · la clôture fige les informations et ne peut être faite qu’une fois par exercice.</span>
+          <div><button type="button" className="asset-period-secondary" disabled={!eligibleInventoryAssets.length} onClick={previewAnnualInventory}><Printer className="h-4 w-4" /> Aperçu imprimable</button>
+            {canCloseInventory && <button type="button" className="asset-annual-close" disabled={!eligibleInventoryAssets.length || inventoryAlreadyClosed || inventorySaving} onClick={() => void closeAnnualInventory()}>{inventorySaving ? "Clôture…" : "Clôturer l’exercice"}</button>}</div>
+        </div>
+        <div className="asset-annual-register"><div className="asset-annual-register-heading"><div><p className="asset-page-eyebrow">Archives</p><h3>Inventaires clôturés</h3></div><button type="button" onClick={() => void loadInventories()} disabled={inventoriesLoading} className="asset-period-secondary"><RefreshCw className={`h-4 w-4 ${inventoriesLoading ? "animate-spin" : ""}`} /> Actualiser</button></div>
+          {inventoriesLoading ? <p className="asset-period-empty">Chargement des clôtures…</p> : inventories.length ? <div className="asset-annual-record-list">{inventories.map((inventory) => <article key={inventory.id} className={closedInventory?.id === inventory.id ? "is-selected" : ""}><button type="button" onClick={() => setSelectedInventory(inventory)}><strong>Immobilisations · {inventory.year}</strong><span>{formatDate(inventory.inventoryDate)} · {inventory.site}</span><small>{inventory.itemCount} bien(s) · clôturé par {inventory.createdByName}</small></button><button type="button" aria-label={`Imprimer l’inventaire ${inventory.year}`} onClick={() => printAnnualInventory(inventory)} className="asset-annual-icon-button"><Printer className="h-4 w-4" /></button></article>)}</div> : <p className="asset-period-empty">Aucune fiche annuelle clôturée.</p>}
+          {closedInventory && <div className="asset-annual-selected"><div><h4>Fiche {closedInventory.year} · {closedInventory.site}</h4><p>{closedInventory.itemCount} matériel(s) · clôturé le {formatDate(closedInventory.createdAt)} par {closedInventory.createdByName}</p>{closedInventory.note && <p className="asset-annual-selected-note">{closedInventory.note}</p>}</div><button type="button" className="asset-annual-close" onClick={() => printAnnualInventory(closedInventory)}><Printer className="h-4 w-4" /> Imprimer la fiche</button></div>}
+        </div>
+      </section>}
 
       {activeTab === "reports" && <section id="asset-panel-reports" role="tabpanel" aria-labelledby="asset-period-title" className="asset-period-report">
         <DocumentLetterhead />
@@ -1090,6 +1359,26 @@ export default function PatrimoinePage() {
             </form>
           </div>
         )}
+      {annualPrintInventory && <div className="asset-annual-inventory-print" aria-hidden="true">
+        {[...new Set(annualPrintInventory.items.map((item) => item.location || annualPrintInventory.site))].map((site) => {
+          const siteItems = annualPrintInventory.items.filter((item) => (item.location || annualPrintInventory.site) === site);
+          const totals = new Map<string, number>();
+          for (const item of siteItems) totals.set(item.currency, (totals.get(item.currency) ?? 0) + Number(item.value));
+          return <section className="asset-annual-print-page" key={site}>
+            <DocumentLetterhead />
+            <div className="asset-annual-print-title"><p>INVENTAIRE PHYSIQUE · IMMOBILISATIONS</p><h1>Fiche d’inventaire pour les Immobilisations {annualPrintInventory.year}</h1><div><span><strong>Site :</strong> {site}</span><span><strong>Date du comptage :</strong> {formatDate(annualPrintInventory.inventoryDate)}</span></div></div>
+            {annualPrintInventory.note && <p className="asset-annual-print-note"><strong>Note de clôture :</strong> {annualPrintInventory.note}</p>}
+            <table className="asset-annual-print-table"><thead><tr><th>N°</th><th>Désignation et caractéristiques</th><th>Quantité</th><th>N° inventaire</th><th>Année acquisition</th><th>État</th><th>Valeur d’acquisition</th><th>Observation</th></tr></thead><tbody>
+              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong><small>{item.category}{item.serialNumber ? ` · Série ${item.serialNumber}` : ""}{item.assignedTo ? ` · Affecté à ${item.assignedTo}` : ""}</small></td><td>{item.quantity}</td><td>{item.assetNumber}</td><td>{item.acquisitionYear}</td><td>{item.conditionLabel}</td><td>{formatAmount(item.value, item.currency)}</td><td>{item.observation || "—"}</td></tr>)}
+            </tbody></table>
+            <div className="asset-annual-print-summary"><p>{siteItems.length} référence(s) inventoriée(s) · quantités constatées : {siteItems.reduce((sum, item) => sum + item.quantity, 0)}</p>{[...totals].map(([code, value]) => <strong key={code}>Valeur d’acquisition : {formatAmount(value, code)}</strong>)}</div>
+            <p className="asset-annual-print-legend"><strong>État physique :</strong> TB Très bon · B Bon · MR Mauvais, à réparer · MD Mauvais, à déclasser</p>
+            <div className="asset-annual-signatures"><div><span>Responsable du local</span><small>Nom, date et signature</small></div><div><span>Administration</span><small>Nom, date et signature</small></div><div><span>Associé-Gérant</span><small>Nom, date et signature</small></div></div>
+            <p className="asset-annual-print-audit">Fiche clôturée dans le logiciel par {annualPrintInventory.createdByName} · {formatDate(annualPrintInventory.createdAt)} · Exercice {annualPrintInventory.year}</p>
+            <DocumentFooter />
+          </section>;
+        })}
+      </div>}
     </div>
   );
 }

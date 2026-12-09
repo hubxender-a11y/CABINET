@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
+  CreateFixedAssetInventoryDto,
   CreateFixedAssetDto,
   CreateFixedAssetMovementDto,
   SendFixedAssetReportDto,
@@ -28,6 +29,131 @@ export class FixedAssetsService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
   ) {}
+
+  listInventories(companyId: string) {
+    return this.prisma.fixedAssetInventory.findMany({
+      where: { companyId },
+      orderBy: [{ year: 'desc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  async closeInventory(
+    dto: CreateFixedAssetInventoryDto,
+    companyId: string,
+    userId: string,
+    userName: string,
+  ) {
+    const inventoryDate = new Date(`${dto.inventoryDate.slice(0, 10)}T00:00:00.000Z`);
+    if (
+      Number.isNaN(inventoryDate.getTime()) ||
+      inventoryDate.getUTCFullYear() !== dto.year
+    ) {
+      throw new BadRequestException(
+        'La date d’inventaire doit appartenir à l’année sélectionnée.',
+      );
+    }
+    if (inventoryDate.getTime() > Date.now()) {
+      throw new BadRequestException('La date d’inventaire ne peut pas être dans le futur.');
+    }
+
+    const endOfInventoryDate = new Date(inventoryDate);
+    endOfInventoryDate.setUTCHours(23, 59, 59, 999);
+    const submittedItems = new Map(dto.items.map((item) => [item.assetId, item]));
+    if (submittedItems.size !== dto.items.length) {
+      throw new BadRequestException(
+        'Chaque immobilisation doit apparaître une seule fois dans la fiche.',
+      );
+    }
+
+    const assets = await this.prisma.fixedAsset.findMany({
+      where: { companyId, acquiredAt: { lte: endOfInventoryDate } },
+      orderBy: [{ location: 'asc' }, { category: 'asc' }, { name: 'asc' }],
+    });
+    if (!assets.length) {
+      throw new BadRequestException(
+        'Aucune immobilisation enregistrée à cette date. Ajoutez les biens au registre avant la clôture.',
+      );
+    }
+    if (
+      assets.length !== submittedItems.size ||
+      assets.some((asset) => !submittedItems.has(asset.id))
+    ) {
+      throw new ConflictException(
+        'Le registre a changé pendant la préparation. Actualisez la fiche et vérifiez toutes les immobilisations.',
+      );
+    }
+
+    const conditionLabels = {
+      TB: 'Très bon',
+      B: 'Bon',
+      MR: 'Mauvais · à réparer',
+      MD: 'Mauvais · à déclasser',
+    } as const;
+    const snapshot = assets.map((asset) => {
+      const item = submittedItems.get(asset.id)!;
+      return {
+        assetId: asset.id,
+        assetNumber: asset.assetNumber,
+        name: asset.name,
+        category: asset.category,
+        serialNumber: asset.serialNumber,
+        quantity: item.quantity,
+        acquiredAt: asset.acquiredAt.toISOString(),
+        acquisitionYear: asset.acquiredAt.getUTCFullYear(),
+        condition: item.condition,
+        conditionLabel: conditionLabels[item.condition],
+        value: new Prisma.Decimal(asset.acquisitionCost).toString(),
+        currency: asset.currency,
+        assignedTo: asset.assignedTo,
+        location: item.location?.trim() || asset.location || 'Local à préciser',
+        observation: item.observation?.trim() || '',
+      };
+    });
+
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const inventory = await transaction.fixedAssetInventory.create({
+          data: {
+            companyId,
+            year: dto.year,
+            inventoryDate,
+            site: dto.site.trim(),
+            note: dto.note?.trim() || null,
+            itemCount: snapshot.length,
+            items: snapshot as Prisma.InputJsonValue,
+            createdById: userId,
+            createdByName: userName.trim() || 'Utilisateur connecté',
+          },
+        });
+        await transaction.auditLog.create({
+          data: {
+            companyId,
+            userId,
+            action: 'FIXED_ASSET_INVENTORY_CLOSED',
+            details: {
+              inventoryId: inventory.id,
+              year: dto.year,
+              inventoryDate: inventoryDate.toISOString(),
+              itemCount: snapshot.length,
+            },
+          },
+        });
+        return inventory;
+      });
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          `L’inventaire des immobilisations ${dto.year} est déjà clôturé pour cette société.`,
+        );
+      }
+      throw error;
+    }
+  }
 
   async periodReport(period: string, companyId: string) {
     const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(period ?? '');

@@ -104,6 +104,7 @@ model Company {
   customerDocuments     CustomerDocument[]
   fixedAssets           FixedAsset[]
   fixedAssetMovements   FixedAssetMovement[]
+  fixedAssetInventories FixedAssetInventory[]
   archiveDocuments      ArchiveDocument[]
   archiveBinders        ArchiveBinder[]
   suppliers             Supplier[]
@@ -156,6 +157,7 @@ model User {
   memberships   CompanyMembership[]
   auditLogs     AuditLog[]
   notifications Notification[]
+  closedAssetInventories FixedAssetInventory[]
 }
 
 model CompanyMembership {
@@ -384,6 +386,25 @@ model FixedAssetMovement {
   asset        FixedAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
 
   @@index([companyId, assetId, movementDate])
+}
+
+model FixedAssetInventory {
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String   @db.Uuid
+  year           Int
+  inventoryDate  DateTime
+  site           String
+  note           String?
+  itemCount      Int
+  items          Json
+  createdById    String?  @db.Uuid
+  createdByName  String
+  createdAt      DateTime @default(now())
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy      User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, year])
+  @@index([companyId, inventoryDate])
 }
 
 model ArchiveDocument {
