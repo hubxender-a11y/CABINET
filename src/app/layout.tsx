@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { AppShell } from "@/components/app-shell";
 import { WorkspaceStoreProvider } from "@/components/workspace-store";
@@ -7,14 +7,20 @@ import { AuthGate } from "@/components/auth-gate";
 import { CompanyProfileProvider } from "@/components/company-profile";
 import { NotificationProvider } from "@/components/notification-provider";
 
-const geistSans = Geist({
+const geistSans = localFont({
+  src: "../../public/fonts/geist-latin.woff2",
+  weight: "100 900",
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  display: "swap",
+  declarations: [{ prop: "font-family", value: "Geist" }],
 });
 
-const geistMono = Geist_Mono({
+const geistMono = localFont({
+  src: "../../public/fonts/geist-mono-latin.woff2",
+  weight: "100 900",
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  display: "swap",
+  declarations: [{ prop: "font-family", value: "Geist Mono" }],
 });
 
 export const metadata: Metadata = {
