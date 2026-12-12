@@ -8,6 +8,7 @@ import { FiscalStatus, InvoiceType, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { getCompanyId } from '../database/company-context';
 import { CreateInvoiceDto } from './invoices.dto';
+import { parseCalendarDate } from '../calendar-date';
 
 @Injectable()
 export class InvoicesService {
@@ -200,6 +201,11 @@ export class InvoicesService {
 
   async create(dto: CreateInvoiceDto) {
     const companyId = getCompanyId();
+    const issueDate = parseCalendarDate(dto.issueDate, 12);
+    const dueDate = dto.dueDate ? parseCalendarDate(dto.dueDate, 12) : null;
+    if (!issueDate || (dto.dueDate && !dueDate)) {
+      throw new BadRequestException('La date de facture ou la date d’échéance est invalide.');
+    }
     if (dto.dueDate && dto.dueDate < dto.issueDate) {
       throw new BadRequestException(
         'La date d’échéance ne peut pas précéder la date de facture.',
@@ -289,10 +295,8 @@ export class InvoicesService {
           period: dto.period.trim(),
           concern: dto.concern.trim(),
           madeAt: dto.madeAt.trim(),
-          issueDate: new Date(`${dto.issueDate}T12:00:00.000Z`),
-          dueDate: dto.dueDate
-            ? new Date(`${dto.dueDate}T12:00:00.000Z`)
-            : null,
+          issueDate,
+          dueDate,
           exchangeRate: company?.exchangeRateCdfPerUsd ?? null,
           currency: dto.currency,
           subtotal,

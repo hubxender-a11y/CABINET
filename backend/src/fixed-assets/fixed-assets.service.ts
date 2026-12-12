@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { parseCalendarDate } from '../calendar-date';
 import { PrismaService } from '../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -44,11 +45,8 @@ export class FixedAssetsService {
     userId: string,
     userName: string,
   ) {
-    const inventoryDate = new Date(`${dto.inventoryDate.slice(0, 10)}T00:00:00.000Z`);
-    if (
-      Number.isNaN(inventoryDate.getTime()) ||
-      inventoryDate.getUTCFullYear() !== dto.year
-    ) {
+    const inventoryDate = parseCalendarDate(dto.inventoryDate.slice(0, 10));
+    if (!inventoryDate || inventoryDate.getUTCFullYear() !== dto.year) {
       throw new BadRequestException(
         'La date d’inventaire doit appartenir à l’année sélectionnée.',
       );

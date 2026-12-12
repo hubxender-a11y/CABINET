@@ -88,6 +88,7 @@ describe('ArchivesService', () => {
         binder: true,
         fiscalYear: true,
         period: true,
+        personName: true,
         title: true,
         originalName: true,
         mimeType: true,
@@ -95,6 +96,7 @@ describe('ArchivesService', () => {
         documentDate: true,
         description: true,
         deletedAt: true,
+        isPinned: true,
         createdAt: true,
         customer: { select: { id: true, name: true } },
         archiveBinder: {
@@ -104,10 +106,11 @@ describe('ArchivesService', () => {
             category: true,
             fiscalYear: true,
             period: true,
+            personName: true,
           },
         },
       },
-      orderBy: [{ fiscalYear: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ isPinned: 'desc' }, { fiscalYear: 'desc' }, { createdAt: 'desc' }],
       take: 300,
     });
   });
@@ -140,6 +143,7 @@ describe('ArchivesService', () => {
         mimeType: 'application/pdf',
         size: bytes.length,
         documentDate: null,
+        personName: null,
         description: null,
         data: bytes,
       },
@@ -183,7 +187,7 @@ describe('ArchivesService', () => {
 
     expect(prisma.archiveBinder.findFirst).toHaveBeenCalledWith({
       where: { id: binderId, companyId, category: 'FISCAL', fiscalYear: 2026 },
-      select: { id: true },
+      select: { id: true, personName: true },
     });
     expect(transaction.archiveDocument.create).toHaveBeenCalledWith({
       data: {
@@ -199,6 +203,7 @@ describe('ArchivesService', () => {
         mimeType: 'application/pdf',
         size: bytes.length,
         documentDate: null,
+        personName: null,
         description: null,
         data: bytes,
       },
@@ -227,7 +232,7 @@ describe('ArchivesService', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.archiveBinder.findFirst).toHaveBeenCalledWith({
       where: { id: binderId, companyId, category: 'FISCAL', fiscalYear: 2026 },
-      select: { id: true },
+      select: { id: true, personName: true },
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -302,6 +307,7 @@ describe('ArchivesService', () => {
         category: 'FISCAL',
         fiscalYear: 2026,
         period: '',
+        personName: null,
       },
       select: {
         id: true,
@@ -309,6 +315,7 @@ describe('ArchivesService', () => {
         category: true,
         fiscalYear: true,
         period: true,
+        personName: true,
         createdAt: true,
       },
     });
@@ -329,7 +336,7 @@ describe('ArchivesService', () => {
     expect(result.documentCount).toBe(0);
   });
 
-  it('refuses to delete a binder containing documents, including trashed ones', async () => {
+  it('refuses to delete a binder containing active documents', async () => {
     transaction.archiveDocument.count.mockResolvedValue(1);
 
     await expect(
@@ -343,6 +350,7 @@ describe('ArchivesService', () => {
       where: {
         companyId,
         binderId: '84f82ac4-c1e8-4d5b-bab0-e2f35f0496fe',
+        deletedAt: null,
       },
     });
     expect(transaction.archiveBinder.delete).not.toHaveBeenCalled();

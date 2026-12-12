@@ -23,6 +23,8 @@ describe('FixedAssetsService', () => {
     assignedTo: null,
     location: null,
     notes: null,
+    quantity: 1,
+    originalQuantity: 1,
     movements: [],
   };
   const transaction = {
@@ -140,6 +142,11 @@ describe('FixedAssetsService', () => {
         inServiceAt: new Date('2025-01-15T00:00:00.000Z'),
         acquisitionCost: new Prisma.Decimal('1200.00'),
         residualValue: new Prisma.Decimal('200.00'),
+        quantity: 1,
+        originalQuantity: 1,
+        photoData: null,
+        photoMimeType: null,
+        photoSize: null,
         usefulLifeMonths: 60,
         currency: 'USD',
         assignedTo: null,
@@ -168,6 +175,8 @@ describe('FixedAssetsService', () => {
           assetNumber: 'MAT-001',
           acquisitionCost: '1200',
           currency: 'USD',
+          quantity: 1,
+          photoAdded: false,
         },
       },
     });
@@ -182,7 +191,7 @@ describe('FixedAssetsService', () => {
     );
     expect(transaction.fixedAsset.updateMany).toHaveBeenCalledWith({
       where: { id: assetId, companyId, status: { not: 'DISPOSED' } },
-      data: { assignedTo: 'Aline', location: null, status: 'ACTIVE' },
+      data: { assignedTo: 'Aline', location: null, status: 'ACTIVE', quantity: 1 },
     });
 
     transaction.fixedAsset.findFirst.mockResolvedValueOnce(null);

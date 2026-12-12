@@ -1,9 +1,22 @@
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { InvoicesService } from './invoices.service';
 import { getCompanyId } from '../database/company-context';
 
 describe('InvoicesService', () => {
+  it('rejects impossible issue and due dates before any database call', async () => {
+    const prisma = { $transaction: jest.fn(), customer: { findFirst: jest.fn() } };
+    const service = new InvoicesService(prisma as never);
+    const draft = {
+      customerId: 'customer-id', period: '2026', concern: 'Prestation',
+      madeAt: 'Kinshasa', issueDate: '2026-02-28', currency: 'CDF' as const,
+      items: [{ rubric: 'Honoraires', quantity: 1, unitPrice: '10.00' }],
+    };
+    await expect(service.create({ ...draft, issueDate: '2026-02-31' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.create({ ...draft, dueDate: '2026-02-30' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.customer.findFirst).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
   it('casts the advisory-lock year to PostgreSQL integer for the two-key lock', async () => {
     const rawQueries: { sql: string; values: unknown[] }[] = [];
     const queryRaw = (strings: TemplateStringsArray, ...values: unknown[]) => {
