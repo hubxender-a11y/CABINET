@@ -8963,38 +8963,19 @@ summary:focus-visible {
     color: var(--ui-text);
   }
 
-  .app-frame .app-topbar,
-  .app-frame .app-sidebar,
-  .app-frame .app-mobile-navigation,
-  .app-frame .app-mobile-menu-overlay {
+  .app-frame .app-topbar {
     background: var(--ui-surface);
     border-color: var(--ui-outline);
-  }
-
-  .app-frame .app-topbar { box-shadow: none; }
-
-  .app-frame :is(.app-navigation-link, .app-navigation-heading) {
-    min-height: 44px;
-    border-radius: 999px;
-    color: var(--ui-muted);
-    font-size: .875rem;
-    font-weight: 550;
-  }
-
-  .app-frame :is(.app-navigation-link, .app-navigation-heading):hover {
-    background: var(--ui-surface-alt);
-    color: var(--ui-text);
-    transform: none;
-  }
-
-  .app-frame :is(.app-navigation-link, .app-navigation-heading).is-active {
-    background: var(--ui-primary-container);
-    color: var(--ui-on-primary-container);
     box-shadow: none;
   }
 
-  .app-frame .app-navigation-link:focus-visible,
-  .app-frame .app-navigation-heading:focus-visible,
+  /* The sidebar and mobile drawer keep the original brand palette. */
+  .app-frame :is(.app-navigation-link, .app-navigation-heading) {
+    min-height: 44px;
+    border-radius: 999px;
+    font-size: .875rem;
+  }
+
   .app-frame .platform-admin-section-nav button:focus-visible,
   .app-frame .platform-admin-refresh:focus-visible,
   .app-frame :is(.invoice-primary-button, .invoice-secondary-button):focus-visible {
