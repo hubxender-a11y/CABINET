@@ -9140,3 +9140,102 @@ summary:focus-visible {
     ) { transition: none; }
   }
 }
+
+/* Forms and registers. Do not alter the printed invoice or receipt. */
+@media screen {
+  .app-frame :is(.invoice-page-shell, .payment-workspace) { min-width: 0; }
+
+  .app-frame :is(.invoice-admin-header, .payment-workspace-heading) {
+    padding: clamp(1rem, 2.2vw, 1.55rem);
+    border: 1px solid var(--ui-outline);
+    border-radius: 1.5rem;
+    background: var(--ui-surface-alt);
+  }
+
+  .app-frame :is(.invoice-admin-title, .payment-workspace-heading h1) {
+    color: var(--ui-text);
+    font-size: clamp(1.55rem, 2.5vw, 2.1rem);
+    font-weight: 550;
+    letter-spacing: -.025em;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  .app-frame :is(.invoice-admin-eyebrow, .invoice-register-overline, .payment-workspace-heading p:first-child) {
+    color: var(--ui-primary);
+    font-size: .75rem;
+    font-weight: 650;
+    letter-spacing: .06em;
+  }
+  .app-frame :is(.invoice-admin-eyebrow, .invoice-register-overline) svg { color: var(--ui-primary); }
+  .app-frame :is(.invoice-admin-description, .payment-workspace-heading p:last-child) {
+    color: var(--ui-muted);
+    font-size: .9375rem;
+    line-height: 1.55;
+  }
+
+  .app-frame :is(.invoice-summary-card, .invoice-register, .invoice-entry-form, .payment-workspace-form, .payment-history) {
+    border: 1px solid var(--ui-outline);
+    border-radius: 1.25rem;
+    box-shadow: none;
+  }
+  .app-frame :is(.invoice-register, .invoice-entry-form, .payment-workspace-form, .payment-history) {
+    background: var(--ui-surface);
+  }
+  .app-frame :is(.invoice-entry-form, .payment-workspace-form) {
+    padding: clamp(.9rem, 2vw, 1.4rem);
+  }
+  .app-frame :is(.invoice-entry-form, .payment-workspace-form) :is(input, select, textarea):not([type="checkbox"],[type="radio"],[type="hidden"]) {
+    min-width: 0;
+    min-height: 44px;
+    border-color: #858c97;
+    border-radius: .75rem;
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font-size: .9375rem;
+  }
+  .app-frame :is(.invoice-entry-form, .payment-workspace-form) :is(input, select, textarea):focus-visible,
+  .app-frame :is(.payment-submit, .payment-history-scroll, .invoice-table-scroll):focus-visible {
+    outline: 2px solid var(--ui-primary);
+    outline-offset: 2px;
+  }
+  .app-frame .payment-submit {
+    min-height: 44px;
+    border-radius: 999px;
+    background: var(--ui-primary);
+    color: white;
+  }
+  .app-frame .payment-submit:hover:not(:disabled) { background: var(--ui-primary-hover); }
+  .app-frame :is(.invoice-summary-value, .invoice-summary-money, .invoice-issued-total strong, .payment-balance-summary, .payment-history td:nth-child(4)) {
+    font-variant-numeric: tabular-nums;
+  }
+  .app-frame .payment-balance-summary {
+    border: 1px solid #aecbfa;
+    border-radius: 1rem;
+    background: var(--ui-primary-container);
+    color: var(--ui-on-primary-container);
+  }
+  .app-frame .payment-balance-summary > div > :last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+  .app-frame :is(.invoice-table-scroll, .payment-history-scroll) {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+  .app-frame :is(.invoice-register-table, .payment-history table) thead {
+    background: var(--ui-surface-alt);
+    color: var(--ui-muted);
+  }
+  .app-frame .payment-history table { min-width: 37rem; }
+
+  @media (max-width: 640px) {
+    .app-frame .invoice-admin-header { align-items: stretch; flex-direction: column; gap: .85rem; }
+    .app-frame .invoice-admin-actions > :is(button, a) { min-height: 44px; }
+    .app-frame .invoice-register-toolbar { min-width: 0; }
+    .app-frame .invoice-entry-form .invoice-line-editor { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+    .app-frame :is(.invoice-entry-form, .payment-workspace-form) :is(input, select, textarea):not([type="checkbox"],[type="radio"],[type="hidden"]) { font-size: 1rem; }
+  }
+}

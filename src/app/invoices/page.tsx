@@ -257,14 +257,17 @@ export default function InvoicesPage() {
   const { clients, invoices, addInvoice, deleteInvoice } = useWorkspaceStore();
   const { profile } = useCompanyProfile();
   const [invoiceTemplateDraft, setInvoiceTemplateDraft] =
-    useState<InvoiceTemplateConfiguration | null>(null);
-  const invoiceTemplate =
-    invoiceTemplateDraft ?? normalizeInvoiceTemplate(profile?.invoiceTemplate);
+    useState<{ companyId: string; template: InvoiceTemplateConfiguration } | null>(null);
   const companyName = companyDisplayName(profile);
   const usesDefaultBrand =
     !profile || /transparency/i.test(companyName);
   const { notify } = useNotifications();
   const [view, setView] = useState<InvoiceView>("list");
+  // Unsynced browser copies are only for the matching tenant's provisional preview.
+  const localDraft = view === "create" && invoiceTemplateDraft?.companyId === profile?.id
+    ? invoiceTemplateDraft?.template
+    : undefined;
+  const invoiceTemplate = localDraft ?? normalizeInvoiceTemplate(profile?.invoiceTemplate);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<InvoiceFilter>("Toutes");
@@ -317,9 +320,10 @@ export default function InvoicesPage() {
       }
 
       try {
-        setInvoiceTemplateDraft(
-          normalizeInvoiceTemplate(JSON.parse(savedDraft)),
-        );
+        setInvoiceTemplateDraft({
+          companyId: profile.id,
+          template: normalizeInvoiceTemplate(JSON.parse(savedDraft)),
+        });
       } catch (draftError) {
         console.error(
           "Lecture de la copie locale du modèle impossible.",
@@ -715,7 +719,7 @@ export default function InvoicesPage() {
               onClick={() =>
                 void exportInvoiceWord(documentNumber || "Facture-provisoire")
               }
-              disabled={exportingInvoiceId !== null}
+              disabled={!profile || exportingInvoiceId !== null}
               className="invoice-secondary-button"
             >
               <FileText className="h-4 w-4" />
@@ -728,6 +732,7 @@ export default function InvoicesPage() {
             <button
               type="button"
               onClick={() => window.print()}
+              disabled={!profile}
               className="invoice-secondary-button"
               aria-label="Imprimer ou enregistrer la facture en PDF"
             >
@@ -895,7 +900,7 @@ export default function InvoicesPage() {
             </div>
 
             {visibleInvoices.length ? (
-              <div className="invoice-table-scroll">
+              <div className="invoice-table-scroll" role="region" aria-label="Registre des factures" tabIndex={0}>
                 <table className="invoice-register-table">
                   <thead>
                     <tr>
@@ -1160,7 +1165,7 @@ export default function InvoicesPage() {
                   {items.map((item, index) => (
                     <div
                       key={item.id}
-                      className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[auto_1.7fr_0.7fr_1fr_1fr_auto] sm:items-end"
+                      className="invoice-line-editor grid gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[auto_1.7fr_0.7fr_1fr_1fr_auto] sm:items-end"
                     >
                       <span className="pb-2 text-sm font-semibold text-slate-500">
                         {index + 1}.
@@ -1287,7 +1292,7 @@ export default function InvoicesPage() {
                     Le document se met à jour pendant la saisie. Son numéro
                     définitif sera attribué à l’enregistrement.
                   </p>
-                  {invoiceTemplateDraft && (
+                  {localDraft && (
                     <p
                       role="status"
                       className="mt-1 text-xs font-medium text-amber-800"
@@ -1301,6 +1306,7 @@ export default function InvoicesPage() {
                   <button
                     type="button"
                     onClick={() => window.print()}
+                    disabled={!profile}
                     className="invoice-secondary-button"
                     aria-label="Imprimer ou enregistrer la facture en PDF"
                     title="Dans la fenêtre d’impression, choisissez « Enregistrer au format PDF » pour télécharger le PDF."

@@ -868,7 +868,7 @@ export default function PatrimoinePage() {
           <label className="asset-annual-note">Note de clôture <span>(facultatif)</span><input maxLength={500} value={inventoryNote} onChange={(event) => setInventoryNote(event.target.value)} placeholder="Écarts, biens manquants ou réserves" /></label>
         </div>
         {inventoryAlreadyClosed && <p className="asset-annual-locked"><Archive className="h-4 w-4" /> La fiche {effectiveInventoryYear} est clôturée et conservée comme archive. Vous pouvez la consulter et l’imprimer ci-dessous.</p>}
-        <div className="asset-annual-table-wrap">
+        <div className="asset-annual-table-wrap" role="region" aria-label="Tableau du comptage annuel" tabIndex={0}>
           <table className="asset-annual-table"><thead><tr><th>N°</th><th>Désignation / catégorie</th><th>Qté constatée</th><th>État physique</th><th>Localisation</th><th>Observation</th></tr></thead>
             <tbody>{eligibleInventoryAssets.map((asset, index) => {
               const draft = inventoryDraftItems[asset.id] ?? { quantity: String(asset.quantity), condition: "" as const, location: asset.location ?? "", observation: "" };
@@ -1201,7 +1201,7 @@ export default function PatrimoinePage() {
           </div>
           <Building2 className="h-5 w-5 text-blue-600" />
         </div>
-        <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr]">
+        <div className="support-asset-filters grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr]">
           <label className="grid gap-1 text-sm">Rechercher un bien
             <input type="search" value={assetSearch} onChange={(event) => setAssetSearch(event.target.value)} placeholder="Inventaire, désignation, personne ou lieu" className="border px-3" />
           </label>

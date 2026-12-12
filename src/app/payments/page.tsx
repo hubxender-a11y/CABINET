@@ -343,8 +343,8 @@ function PaymentsRegister() {
   }
 
   return (
-    <div className="space-y-6">
-      <header className="workspace-page-heading border-b border-slate-200 pb-5">
+    <div className="payment-workspace space-y-6">
+      <header className="payment-workspace-heading workspace-page-heading">
         <p className="text-sm font-medium uppercase tracking-[0.2em] text-blue-600">
           Trésorerie du cabinet
         </p>
@@ -368,10 +368,10 @@ function PaymentsRegister() {
           : "Base de données indisponible : les règlements ne peuvent pas être enregistrés."}
       </div>
 
-      <section className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+      <section className="payment-workspace-grid grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <form
           onSubmit={submitPayment}
-          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+          className="payment-workspace-form min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
         >
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Nouveau règlement</h2>
@@ -414,7 +414,7 @@ function PaymentsRegister() {
           </label>
 
           {selectedInvoice && (
-            <div className="rounded-xl bg-slate-50 p-3 text-sm">
+            <div className="payment-balance-summary rounded-xl bg-slate-50 p-4 text-sm">
               <div className="flex justify-between gap-3 text-slate-600">
                 <span>Déjà reçu</span>
                 <span>{formatMoney(paid, selectedInvoice.currency)}</span>
@@ -486,28 +486,28 @@ function PaymentsRegister() {
           <button
             type="submit"
             disabled={saving || !payableInvoices.length}
-            className="w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="payment-submit w-full rounded-xl px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving ? "Enregistrement…" : "Enregistrer le règlement"}
           </button>
         </form>
 
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <section className="payment-history min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-5 py-4">
             <h2 className="font-semibold text-slate-900">Derniers règlements</h2>
             <p className="mt-1 text-sm text-slate-500">{payments.length} mouvement(s) enregistré(s)</p>
           </div>
           {payments.length ? (
-            <div className="overflow-x-auto">
+            <div className="payment-history-scroll overflow-x-auto" role="region" aria-label="Historique des règlements" tabIndex={0}>
               <table className="min-w-full text-left text-sm">
                 <thead className="bg-slate-50 text-slate-500">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Date</th>
-                    <th className="px-4 py-3 font-medium">Client / facture</th>
-                    <th className="px-4 py-3 font-medium">Mode</th>
-                    <th className="px-4 py-3 text-right font-medium">Montant</th>
-                    <th className="px-4 py-3 text-center font-medium">Détails</th>
-                    <th className="px-4 py-3 text-right font-medium">Reçu</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Date</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Client / facture</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Mode</th>
+                    <th scope="col" className="px-4 py-3 text-right font-medium">Montant</th>
+                    <th scope="col" className="px-4 py-3 text-center font-medium">Détails</th>
+                    <th scope="col" className="px-4 py-3 text-right font-medium">Reçu</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -519,8 +519,8 @@ function PaymentsRegister() {
                     const invoiceTotal =
                       payment.invoiceTotal ?? linkedInvoice?.amount;
                     const currentBalance =
-                      invoiceTotal !== undefined
-                        ? Math.max(invoiceTotal - (linkedInvoice?.paidAmount ?? 0), 0)
+                      linkedInvoice && typeof linkedInvoice.paidAmount === "number" && Number.isFinite(linkedInvoice.paidAmount)
+                        ? Math.max(linkedInvoice.amount - linkedInvoice.paidAmount, 0)
                         : null;
                     const historicalBalance =
                       invoiceTotal !== undefined &&

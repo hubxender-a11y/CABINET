@@ -986,8 +986,8 @@ export default function DocumentsPage() {
               {Math.min(documentPage * documentsPerPage, visibleDocuments.length)} sur {visibleDocuments.length} document(s) · conservés sur le serveur du cabinet
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <label className="relative min-w-48 flex-1">
+          <div className="support-archive-filters flex flex-wrap gap-2">
+            <label className="support-archive-search relative min-w-48 flex-1">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
                 aria-label="Rechercher dans les archives"

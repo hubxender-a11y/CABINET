@@ -496,12 +496,12 @@ export default function ReportsPage() {
           <section className="report-panel">
             <div className="report-section-heading">
               <div>
-                <h2>Synthèse financière par devise</h2>
+                <h2 id="report-heading-synthesis">Synthèse financière par devise</h2>
                 <p>Les montants CDF et USD sont présentés séparément, sans conversion implicite.</p>
               </div>
               <span className="report-period-stamp">{formatDate(periodBounds.start)} – {formatDate(periodBounds.end)}</span>
             </div>
-            <div className="report-table-scroll">
+            <div className="report-table-scroll" role="region" aria-labelledby="report-heading-synthesis" tabIndex={0}>
               <table className="report-table">
                 <thead>
                   <tr>
@@ -535,12 +535,12 @@ export default function ReportsPage() {
           <section className="report-panel">
             <div className="report-section-heading">
               <div>
-                <h2>Registre des factures</h2>
+                <h2 id="report-heading-invoices">Registre des factures</h2>
                 <p>{report.invoiceCount} facture(s) créée(s) pendant la période sélectionnée.</p>
               </div>
             </div>
             {report.invoices.length ? (
-              <div className="report-table-scroll">
+              <div className="report-table-scroll" role="region" aria-labelledby="report-heading-invoices" tabIndex={0}>
                 <table className="report-table">
                   <thead>
                     <tr>
@@ -577,12 +577,12 @@ export default function ReportsPage() {
             <section className="report-panel">
               <div className="report-section-heading">
                 <div>
-                  <h2>Registre des règlements</h2>
+                  <h2 id="report-heading-payments">Registre des règlements</h2>
                   <p>{report.payments.length} paiement(s) reçu(s) pendant la période.</p>
                 </div>
               </div>
               {report.payments.length ? (
-                <div className="report-table-scroll">
+                <div className="report-table-scroll" role="region" aria-labelledby="report-heading-payments" tabIndex={0}>
                   <table className="report-table">
                     <thead>
                       <tr>
@@ -612,12 +612,12 @@ export default function ReportsPage() {
             <section className="report-panel">
               <div className="report-section-heading">
                 <div>
-                  <h2>Registre des charges</h2>
+                  <h2 id="report-heading-expenses">Registre des charges</h2>
                   <p>{report.expenses.length} charge(s) enregistrée(s) pendant la période.</p>
                 </div>
               </div>
               {report.expenses.length ? (
-                <div className="report-table-scroll">
+                <div className="report-table-scroll" role="region" aria-labelledby="report-heading-expenses" tabIndex={0}>
                   <table className="report-table">
                     <thead>
                       <tr>

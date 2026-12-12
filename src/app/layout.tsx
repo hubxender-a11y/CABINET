@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import "./material-support.css";
 import { AppShell } from "@/components/app-shell";
 import { WorkspaceStoreProvider } from "@/components/workspace-store";
 import { AuthGate } from "@/components/auth-gate";

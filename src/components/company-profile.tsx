@@ -10,6 +10,11 @@ import {
 } from "react";
 import { ApiRequestError, apiRequest, AUTH_TOKEN_KEY } from "@/lib/api";
 import {
+  isInvoiceTemplateSessionCurrent,
+  type InvoiceTemplateSession,
+} from "@/lib/invoice-template-session";
+import { getSessionToken } from "@/lib/session";
+import {
   normalizeInvoiceTemplate,
   type InvoiceTemplateConfiguration,
 } from "@/lib/invoice-template";
@@ -56,6 +61,7 @@ type CompanyProfileContextValue = {
   saveProfile: (changes: CompanyProfileChanges) => Promise<CompanyProfile>;
   saveInvoiceTemplate: (
     template: InvoiceTemplateConfiguration,
+    scope: InvoiceTemplateSession,
   ) => Promise<InvoiceTemplateConfiguration>;
 };
 
@@ -239,7 +245,10 @@ export function CompanyProfileProvider({ children }: { children: ReactNode }) {
   );
 
   const saveInvoiceTemplate = useCallback(
-    async (template: InvoiceTemplateConfiguration) => {
+    async (template: InvoiceTemplateConfiguration, scope: InvoiceTemplateSession) => {
+      if (!isInvoiceTemplateSessionCurrent(scope, getSessionToken())) {
+        throw new Error("La session a changé avant l’enregistrement du modèle.");
+      }
       if (!hasConfiguredApi) {
         throw new Error(
           "API du cabinet non configurée. Le modèle de facture n’a pas été enregistré.",
@@ -255,6 +264,7 @@ export function CompanyProfileProvider({ children }: { children: ReactNode }) {
           },
         );
         if (
+          persisted.id !== scope.companyId ||
           !persisted.invoiceTemplate ||
           persisted.invoiceTemplate.version !== 1 ||
           !Array.isArray(persisted.invoiceTemplate.elements)
@@ -264,8 +274,10 @@ export function CompanyProfileProvider({ children }: { children: ReactNode }) {
           );
         }
 
-        setProfile(persisted);
-        broadcastProfileUpdated();
+        if (isInvoiceTemplateSessionCurrent(scope, getSessionToken())) {
+          setProfile(persisted);
+          broadcastProfileUpdated();
+        }
         return normalizeInvoiceTemplate(persisted.invoiceTemplate);
       } catch (error) {
         if (

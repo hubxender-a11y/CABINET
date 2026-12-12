@@ -41,6 +41,12 @@ import { useCompanyProfile } from "@/components/company-profile";
 import { DocumentFooterWave, DocumentLetterhead } from "@/components/document-letterhead";
 import { useNotifications } from "@/components/notification-provider";
 import {
+  captureInvoiceTemplateSession,
+  isInvoiceTemplateSessionCurrent,
+  type InvoiceTemplateSession,
+} from "@/lib/invoice-template-session";
+import { getSessionToken } from "@/lib/session";
+import {
   createInvoiceTemplateElement,
   defaultInvoiceTemplate,
   invoiceTemplateDraftStorageKey,
@@ -269,7 +275,8 @@ export default function InvoiceTemplatePage() {
   const [history, setHistory] = useState<InvoiceTemplateConfiguration[]>([]);
   const [future, setFuture] = useState<InvoiceTemplateConfiguration[]>([]);
   const [tool, setTool] = useState<"select" | "text" | "shape" | "line">("select");
-  const [profileReady, setProfileReady] = useState(false);
+  const [editorSession, setEditorSession] = useState<InvoiceTemplateSession | null>(null);
+  const profileReady = editorSession !== null && editorSession.companyId === profile?.id;
   const [isImportingPsd, setIsImportingPsd] = useState(false);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
@@ -285,6 +292,8 @@ export default function InvoiceTemplatePage() {
     if (loading || profileReady) return;
     if (profile) {
       const timer = window.setTimeout(() => {
+        const scope = captureInvoiceTemplateSession(profile.id, getSessionToken());
+        if (!scope) return;
         const draftKey = invoiceTemplateDraftStorageKey(profile.id);
         const savedDraft = window.localStorage.getItem(draftKey);
         if (savedDraft) {
@@ -300,7 +309,7 @@ export default function InvoiceTemplatePage() {
         } else {
           setLayout(normalizeInvoiceTemplate(profile.invoiceTemplate));
         }
-        setProfileReady(true);
+        setEditorSession(scope);
       }, 0);
       return () => window.clearTimeout(timer);
     }
@@ -314,41 +323,43 @@ export default function InvoiceTemplatePage() {
 
   const persist = useCallback(
     (snapshot: InvoiceTemplateConfiguration, version: number) => {
-      setSaveState("saving");
+      const scope = editorSession;
+      if (!scope) return Promise.resolve();
+      const draftKey = invoiceTemplateDraftStorageKey(scope.companyId);
+      if (isInvoiceTemplateSessionCurrent(scope, getSessionToken())) {
+        setSaveState("saving");
+      }
       saveQueueRef.current = saveQueueRef.current
         .catch(() => undefined)
         .then(async () => {
-          await saveInvoiceTemplate(snapshot);
-          if (editVersionRef.current === version) {
-            const profileId = profile?.id;
-            if (profileId) {
-              window.localStorage.removeItem(invoiceTemplateDraftStorageKey(profileId));
-            }
+          await saveInvoiceTemplate(snapshot, scope);
+          if (
+            editVersionRef.current === version &&
+            isInvoiceTemplateSessionCurrent(scope, getSessionToken())
+          ) {
+            window.localStorage.removeItem(draftKey);
             setIsDirty(false);
             setSaveState("saved");
           }
         })
         .catch((error: unknown) => {
-          console.error("Enregistrement du modèle de facture impossible.", error);
+          if (editVersionRef.current !== version) return;
+          const stillCurrent = isInvoiceTemplateSessionCurrent(scope, getSessionToken());
+          if (stillCurrent) console.error("Enregistrement du modèle de facture impossible.", error);
           const message =
             error instanceof Error
               ? error.message
               : "Impossible d’enregistrer le modèle de facture.";
           let localCopySaved = false;
-          if (profile) {
-            try {
-              window.localStorage.setItem(
-                invoiceTemplateDraftStorageKey(profile.id),
-                JSON.stringify(snapshot),
-              );
-              localCopySaved = true;
-            } catch (storageError) {
-              console.error(
-                "Copie locale du modèle de facture impossible.",
-                storageError,
-              );
+          try {
+            window.localStorage.setItem(draftKey, JSON.stringify(snapshot));
+            localCopySaved = true;
+          } catch (storageError) {
+            if (stillCurrent) {
+              console.error("Copie locale du modèle de facture impossible.", storageError);
             }
           }
+          if (!stillCurrent) return;
           setSaveState(localCopySaved ? "local-only" : "error");
           notify({
             type: "error",
@@ -362,7 +373,7 @@ export default function InvoiceTemplatePage() {
         });
       return saveQueueRef.current;
     },
-    [notify, profile, saveInvoiceTemplate],
+    [editorSession, notify, saveInvoiceTemplate],
   );
 
   useEffect(() => {
