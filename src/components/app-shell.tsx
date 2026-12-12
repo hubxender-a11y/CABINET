@@ -38,20 +38,17 @@ import {
 
 const navigationGroups = [
   {
-    label: "Espace cabinet",
+    label: "Espace",
     icon: BriefcaseBusiness,
     items: [
       { href: "/", label: "Tableau de bord", icon: LayoutDashboard },
       { href: "/clients", label: "Dossiers clients", icon: Users },
       { href: "/invoices", label: "Factures clients", icon: Receipt },
       { href: "/payments", label: "Règlements clients", icon: Wallet },
-      { href: "/purchases", label: "Bons de commande", icon: Receipt },
       { href: "/funding", label: "Approvisionnements", icon: Wallet },
       { href: "/cash-vouchers", label: "Bons de sortie caisse", icon: Receipt },
       { href: "/payment-orders", label: "Ordres de paiement", icon: ScrollText },
-      { href: "/recouvrement", label: "Recouvrement", icon: CalendarClock },
       { href: "/expenses", label: "Dépenses", icon: Receipt },
-      { href: "/fiscal", label: "Suivi fiscal", icon: Landmark },
       { href: "/reports", label: "Rapports", icon: BarChart3 },
     ],
   },
@@ -83,7 +80,16 @@ const navigationGroups = [
   },
 ];
 
-const allNavigationItems = navigationGroups.flatMap((group) => group.items);
+// Keep page titles for bookmarked routes that are intentionally not in Espace.
+const directModuleItems = [
+  { href: "/purchases", label: "Bons de commande", icon: Receipt },
+  { href: "/recouvrement", label: "Recouvrement", icon: CalendarClock },
+  { href: "/fiscal", label: "Suivi fiscal", icon: Landmark },
+];
+const allNavigationItems = [
+  ...navigationGroups.flatMap((group) => group.items),
+  ...directModuleItems,
+];
 const managingPartnerPaths = ["/payment-orders", "/funding", "/cash-vouchers", "/documents", "/reports"];
 const managingPartnerNavigation = [
   { href: "/payment-orders", label: "Ordres de paiement", icon: ScrollText, paths: ["/payment-orders"] },
