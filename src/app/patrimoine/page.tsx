@@ -1242,7 +1242,7 @@ export default function PatrimoinePage() {
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-1 pt-4">
           <div className="flex flex-wrap gap-2" role="group" aria-label="Mode de consultation">
             <button type="button" aria-pressed={officeView.mode !== "all"} onClick={() => { setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode !== "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Par bureau</button>
-            <button type="button" aria-pressed={officeView.mode === "all"} onClick={() => { setOfficeView({ mode: "all" }); setExpandedAssetId(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode === "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Tout le matériel</button>
+            <button type="button" aria-pressed={officeView.mode === "all"} onClick={() => { setOfficeView({ mode: "all" }); setExpandedAssetId(""); setActiveAssetActions(""); setAssetSearch(""); setAssetCategoryFamily(""); setAssetCategoryFilter(""); setAssetStatus(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode === "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Tout le matériel</button>
           </div>
           {!loading && officeView.mode === "offices" && <span className="text-sm text-slate-600" role="status">{assetOffices.filter((office) => office.key).length} bureau(x) · {visibleAssets.length} bien(s)</span>}
         </div>
@@ -1269,28 +1269,25 @@ export default function PatrimoinePage() {
             ))}
           </ul>
         ) : displayedAssets.length ? (
-          <ul aria-label="Biens patrimoniaux" className="mx-3 my-3 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white sm:mx-4">
+          <ul aria-label="Biens patrimoniaux" className="grid items-start gap-3 px-3 py-3 sm:grid-cols-2 sm:px-4 xl:grid-cols-3">
             {displayedAssets.map((asset) => (
-              <li key={asset.id} className="min-w-0">
+              <li key={asset.id} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:border-blue-300">
 
 
-                <article className="grid grid-cols-[minmax(0,1fr)_auto] items-center hover:bg-slate-50">
-                  <button
-                    type="button"
-                    onClick={() => setDetailsAsset(asset)}
-                    aria-label={`Ouvrir la fiche de ${asset.name}`}
-                    className="grid min-h-11 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-2.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_auto] sm:gap-x-3 sm:px-3"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold leading-4 text-slate-900">{asset.name}</span>
-                      <span className="block truncate text-[11px] leading-4 text-slate-600">N° {asset.assetNumber}</span>
+
+                <article className="grid grid-cols-[minmax(0,1fr)_auto] items-start">
+                  <button type="button" onClick={() => setDetailsAsset(asset)} aria-label={`Ouvrir la fiche de ${asset.name}`} className="min-h-24 min-w-0 rounded-tl-xl px-3.5 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-semibold text-white" aria-hidden="true">{asset.name.slice(0, 2).toLocaleUpperCase("fr")}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold leading-5 text-slate-900" title={asset.name}>{asset.name}</span>
+                        <span className="block truncate text-xs leading-4 text-slate-600">N° {asset.assetNumber}</span>
+                      </span>
+                      <span className="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-blue-900">Qté {asset.quantity}</span>
                     </span>
-                    <span title={asset.category} className="col-start-1 row-start-2 min-w-0 truncate text-[11px] leading-4 text-slate-600 md:col-start-2 md:row-start-1 md:text-xs"><span className="font-medium text-slate-700">Compte :</span> {asset.category}</span>
-                    <span className="col-start-2 row-start-1 justify-self-end whitespace-nowrap rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-blue-900 md:col-start-3">
-                      Qté {asset.quantity}
-                    </span>
+                    <span title={asset.category} className="mt-1.5 block truncate text-xs text-slate-600">{asset.category}</span>
                   </button>
-                  <button type="button" aria-label={`Plus d’actions pour ${asset.name}`} aria-expanded={activeAssetActions === asset.id} onClick={() => setActiveAssetActions(activeAssetActions === asset.id ? "" : asset.id)} className="min-h-11 w-11 shrink-0 text-lg font-bold text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700" title="Plus d’actions"><span aria-hidden="true">⋯</span></button>
+                  <button type="button" aria-label={`Plus d’actions pour ${asset.name}`} aria-expanded={activeAssetActions === asset.id} onClick={() => setActiveAssetActions(activeAssetActions === asset.id ? "" : asset.id)} className="mt-1 min-h-11 w-10 shrink-0 text-lg font-bold text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700" title="Plus d’actions"><span aria-hidden="true">⋯</span></button>
                   {activeAssetActions === asset.id && <div className="col-span-2 flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-2 py-1">
                     {["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) && <><button type="button" onClick={() => setEditingAsset(asset)} aria-label={`Modifier ${asset.name}`} title="Modifier" className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700"><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => void deleteAsset(asset)} aria-label={`Supprimer ${asset.name}`} title="Supprimer" className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></>}
                     {asset.status !== "DISPOSED" &&
