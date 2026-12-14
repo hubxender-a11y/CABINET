@@ -395,7 +395,7 @@ export default function PatrimoinePage() {
         payload.photoBase64 = base64;
         payload.photoMimeType = photo.type;
       }
-      await apiRequest("/fixed-assets", {
+      const created = await apiRequest<Pick<FixedAsset, "assetNumber" | "location">>("/fixed-assets", {
         method: "POST",
         body: JSON.stringify(payload),
       });
@@ -409,6 +409,12 @@ export default function PatrimoinePage() {
       setResidualValue("0");
       setUsefulLifeMonths("60");
       setAssetQuantity("1");
+      setAssetSearch(created.assetNumber);
+      setAssetCategoryFamily("");
+      setAssetCategoryFilter("");
+      setAssetStatus("");
+      setExpandedAssetId("");
+      setOfficeView({ mode: "office", key: assetOfficeKey(created.location), label: created.location?.trim() || "Emplacement non renseigné" });
       setAssignedTo("");
       setLocation("");
       setNotes("");
@@ -1004,6 +1010,8 @@ export default function PatrimoinePage() {
             <h2 className="font-semibold text-slate-900 sm:col-span-2 xl:col-span-4">
               Fiche du bien patrimonial
             </h2>
+            <p className="sm:col-span-2 xl:col-span-4 text-xs text-slate-600">Pour le registre officiel, renseignez le numéro, la désignation, le compte et les deux dates. Les montants peuvent rester à zéro.</p>
+
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Numéro d’inventaire
               <input
@@ -1260,50 +1268,28 @@ export default function PatrimoinePage() {
             ))}
           </ul>
         ) : displayedAssets.length ? (
-          <ul aria-label="Biens patrimoniaux" className="grid grid-cols-1 items-start gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
+          <ul aria-label="Biens patrimoniaux" className="grid gap-2 p-4">
             {displayedAssets.map((asset) => (
-              <li key={asset.id} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-blue-300 hover:shadow-md">
+              <li key={asset.id} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white transition hover:border-blue-300">
 
-                <article className="flex flex-col">
+
+                <article className="flex flex-wrap items-center gap-x-3 rounded-xl">
                   <button
                     type="button"
                     onClick={() => setDetailsAsset(asset)}
                     aria-label={`Ouvrir la fiche de ${asset.name}`}
-                    className="w-full rounded-t-2xl p-5 text-left outline-offset-[-3px] focus-visible:outline-2 focus-visible:outline-blue-700"
+                    className="grid min-h-[4rem] min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2.5 text-left hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-blue-700 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_auto]"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-sm font-semibold text-white" aria-hidden="true">
-                        {asset.name.slice(0, 2).toLocaleUpperCase("fr")}
-                      </span>
-                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${asset.status === "ACTIVE" ? "bg-emerald-100 text-emerald-800" : asset.status === "MAINTENANCE" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-700"}`}>
-                        {statusLabel(asset.status)}
-                      </span>
-                    </div>
-                    <h3 className="mt-4 break-words text-lg font-semibold text-slate-900">{asset.name}</h3>
-                    <p className="mt-1 break-words text-sm text-slate-600">{asset.category}</p>
-                    <p className="mt-1 break-words text-xs text-slate-500">N° {asset.assetNumber}{asset.serialNumber ? ` · S/N ${asset.serialNumber}` : ""}</p>
-                    <div className="mt-4 flex flex-wrap items-start justify-between gap-2 border-t border-slate-100 pt-3 text-sm">
-                      <span className="min-w-0 break-words text-slate-600">{asset.location || "Lieu non précisé"} · {asset.assignedTo || "Non affecté"}</span>
-                      <span className="shrink-0 font-semibold text-blue-700">Ouvrir <span aria-hidden="true">↗</span></span>
-                    </div>
+                    <span className="min-w-0">
+                      <span className="block break-words text-sm font-semibold text-slate-900">{asset.name}</span>
+                      <span className="mt-0.5 block break-words text-xs text-slate-600">N° {asset.assetNumber}</span>
+                    </span>
+                    <span className="col-start-1 row-start-2 min-w-0 break-words text-xs text-slate-600 lg:col-start-2 lg:row-start-1"><span className="font-medium text-slate-700">Compte :</span> {asset.category}</span>
+                    <span className="col-start-2 row-start-1 justify-self-end whitespace-nowrap rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-blue-900 lg:col-start-3">
+                      Qté {asset.quantity}
+                    </span>
                   </button>
-                  <div className="mx-5 mb-4 rounded-xl bg-slate-50 px-3 py-3">
-                    <dl className="grid grid-cols-2 gap-3 text-xs">
-                      <div className="min-w-0"><dt className="text-slate-600">Acquisition</dt><dd className="mt-0.5 break-words text-sm font-semibold tabular-nums text-slate-900">{formatAmount(asset.acquisitionCost, asset.currency)}</dd></div>
-                      <div className="min-w-0"><dt className="text-slate-600">Valeur nette indicative</dt><dd className="mt-0.5 break-words text-sm font-semibold tabular-nums text-slate-900">{formatAmount(asset.netBookValue, asset.currency)}</dd></div>
-                      <div className="min-w-0"><dt className="text-slate-600">Amortissement estimé</dt><dd className="mt-0.5 break-words tabular-nums text-slate-800">{formatAmount(asset.accumulatedDepreciation, asset.currency)}</dd></div>
-                      <div><dt className="text-slate-600">Quantité restante / initiale</dt><dd className="mt-0.5 tabular-nums text-slate-800">{asset.quantity} / {asset.originalQuantity}</dd></div>
-                    </dl>
-                    {(() => {
-                      const progress = usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt);
-                      return <div className="mt-3 border-t border-slate-200 pt-2">
-                        <div className="mb-1 flex flex-wrap justify-between gap-1 text-xs text-slate-600"><span>Durée utilisée · {asset.usefulLifeMonths} mois prévus</span><strong className={progress.percentUsed >= 80 ? "text-amber-900" : "text-slate-800"}>{progress.percentUsed} %</strong></div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-slate-200" aria-hidden="true"><div className={`h-full rounded-full ${progress.percentUsed >= 80 ? "bg-amber-500" : "bg-blue-600"}`} style={{ width: `${progress.percentUsed}%` }} /></div>
-                        <p className="mt-1 text-xs text-slate-600">{Math.floor(progress.remainingMonths / 12)} an(s), {progress.remainingMonths % 12} mois restants{progress.percentUsed >= 80 ? " · À surveiller" : ""}</p>
-                      </div>;
-                    })()}
-                  </div>
-                  <div className="flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-4 py-2">
+                  <div className="ml-auto flex flex-wrap items-center justify-end gap-1 px-2 py-1 sm:ml-0">
                     {["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) && <><button type="button" onClick={() => setEditingAsset(asset)} aria-label={`Modifier ${asset.name}`} title="Modifier" className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700"><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => void deleteAsset(asset)} aria-label={`Supprimer ${asset.name}`} title="Supprimer" className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></>}
                     {asset.status !== "DISPOSED" &&
                       [
