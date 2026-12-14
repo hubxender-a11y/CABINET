@@ -158,12 +158,121 @@ export function formatAssetCategory(node: AssetCategoryNode) {
   return `${node.code} — ${node.label}`;
 }
 
+
+const MATERIAL_TYPES: Record<string, readonly string[]> = {
+  "2411": [
+    "Machines de production",
+    "Groupes électrogènes",
+    "Compresseurs industriels",
+    "Pompes industrielles",
+    "Engins de chantier",
+    "Chariots élévateurs"
+  ],
+  "2412": [
+    "Outillage électrique",
+    "Outillage manuel",
+    "Appareils de mesure",
+    "Postes à souder"
+  ],
+  "2413": [
+    "Caisses et terminaux de vente",
+    "Vitrines réfrigérées",
+    "Balances commerciales",
+    "Rayonnages commerciaux"
+  ],
+  "2414": [
+    "Outils de manutention",
+    "Outillage de point de vente"
+  ],
+  "2421": [
+    "Tracteurs agricoles",
+    "Moissonneuses",
+    "Matériel d’irrigation"
+  ],
+  "2422": [
+    "Charrues",
+    "Semoirs",
+    "Pulvérisateurs"
+  ],
+  "2441": [
+    "Calculatrices",
+    "Destructeurs de documents",
+    "Relieuses et plastifieuses"
+  ],
+  "2442": [
+    "Ordinateurs portables",
+    "Ordinateurs fixes",
+    "Serveurs et stockage",
+    "Écrans et périphériques",
+    "Équipements réseau",
+    "Onduleurs",
+    "Tablettes et smartphones"
+  ],
+  "2443": [
+    "Imprimantes",
+    "Photocopieurs",
+    "Scanners",
+    "Vidéoprojecteurs"
+  ],
+  "2444": [
+    "Bureaux et tables",
+    "Chaises et fauteuils",
+    "Armoires et classeurs",
+    "Coffres-forts"
+  ],
+  "2446": [
+    "Climatiseurs",
+    "Mobilier et équipements d’immeubles loués"
+  ],
+  "2447": [
+    "Mobilier de logement",
+    "Électroménager de logement"
+  ],
+  "2451": [
+    "Voitures de service",
+    "Motos et scooters",
+    "Véhicules utilitaires et pick-up",
+    "Camions et tracteurs routiers",
+    "Bus et minibus",
+    "Remorques et semi-remorques"
+  ],
+  "2452": [
+    "Locomotives",
+    "Wagons"
+  ],
+  "2453": [
+    "Barges",
+    "Vedettes fluviales"
+  ],
+  "2454": [
+    "Navires",
+    "Bateaux maritimes"
+  ],
+  "2455": [
+    "Avions",
+    "Hélicoptères"
+  ],
+  "2458": [
+    "Autres véhicules et équipements de transport"
+  ]
+};
+
+export function listAssetCategoryOptions(item: AssetCategoryNode): { value: string; label: string }[] {
+  return [
+    { value: formatAssetCategory(item), label: formatAssetCategory(item) },
+    ...(MATERIAL_TYPES[item.code] ?? []).map((label) => ({
+      value: item.code + " - " + label,
+      label,
+    })),
+  ];
+}
+
 export function findAssetCategoryPath(value: string) {
   for (const family of FIXED_ASSET_CATEGORY_TREE) {
     for (const group of family.children ?? []) {
       if (formatAssetCategory(group) === value) return { family, group, item: group };
       for (const item of group.children ?? []) {
-        if (formatAssetCategory(item) === value) return { family, group, item };
+        if (listAssetCategoryOptions(item).some((choice) => choice.value === value)) return { family, group, item };
       }
     }
   }
@@ -174,12 +283,12 @@ export function listAssetCategoryChoices(): AssetCategoryChoice[] {
   return FIXED_ASSET_CATEGORY_TREE.flatMap((family) =>
     (family.children ?? []).flatMap((group) => {
       const items = group.children?.length ? group.children : [group];
-      return items.map((item) => ({
-        value: formatAssetCategory(item),
-        label: `${item.code} — ${item.label}`,
+      return items.flatMap((item) => listAssetCategoryOptions(item).map((choice) => ({
+        value: choice.value,
+        label: choice.value,
         familyCode: family.code,
         groupCode: group.code,
-      }));
+      })));
     }),
   );
 }

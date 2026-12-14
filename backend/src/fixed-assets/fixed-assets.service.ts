@@ -373,9 +373,9 @@ export class FixedAssetsService {
         'Le numéro, la désignation et la catégorie du bien sont requis.',
       );
     }
-    if (!acquisitionCost.gt(0)) {
+    if (acquisitionCost.lt(0)) {
       throw new BadRequestException(
-        'Le coût d’acquisition doit être supérieur à zéro.',
+        'Le coût d’acquisition ne peut pas être négatif.',
       );
     }
     if (residualValue.gt(acquisitionCost)) {
@@ -490,7 +490,7 @@ export class FixedAssetsService {
     }
     const acquisitionCost = dto.acquisitionCost ? new Prisma.Decimal(dto.acquisitionCost) : asset.acquisitionCost;
     const residualValue = dto.residualValue ? new Prisma.Decimal(dto.residualValue) : asset.residualValue;
-    if (!acquisitionCost.gt(0)) throw new BadRequestException('Le coût d’acquisition doit être supérieur à zéro.');
+    if (acquisitionCost.lt(0)) throw new BadRequestException('Le coût d’acquisition ne peut pas être négatif.');
     if (residualValue.gt(acquisitionCost)) throw new BadRequestException('La valeur résiduelle ne peut pas dépasser le coût d’acquisition.');
     if (dto.photoBase64 && !dto.photoMimeType) throw new BadRequestException('Le format de la photo est manquant.');
     let photoData: Uint8Array<ArrayBuffer> | null | undefined;

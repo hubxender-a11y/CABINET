@@ -27,6 +27,7 @@ import {
   FIXED_ASSET_CATEGORY_TREE,
   formatAssetCategory,
   listAssetCategoryChoices,
+  listAssetCategoryOptions,
 } from "@/lib/fixed-asset-categories";
 
 type MovementType =
@@ -243,7 +244,7 @@ export default function PatrimoinePage() {
   const [serialNumber, setSerialNumber] = useState("");
   const [acquiredAt, setAcquiredAt] = useState("");
   const [inServiceAt, setInServiceAt] = useState("");
-  const [acquisitionCost, setAcquisitionCost] = useState("");
+  const [acquisitionCost, setAcquisitionCost] = useState("0");
   const [residualValue, setResidualValue] = useState("0");
   const [usefulLifeMonths, setUsefulLifeMonths] = useState("60");
   const [assetQuantity, setAssetQuantity] = useState("1");
@@ -371,8 +372,8 @@ export default function PatrimoinePage() {
         category: category.trim(),
         acquiredAt,
         inServiceAt,
-        acquisitionCost,
-        residualValue,
+        acquisitionCost: acquisitionCost.trim() || "0",
+        residualValue: residualValue.trim() || "0",
         usefulLifeMonths: Number(usefulLifeMonths),
         quantity: Number(assetQuantity),
         currency,
@@ -402,7 +403,7 @@ export default function PatrimoinePage() {
       setCategoryFamily("");
       setCategoryGroup("");
       setSerialNumber("");
-      setAcquisitionCost("");
+      setAcquisitionCost("0");
       setResidualValue("0");
       setUsefulLifeMonths("60");
       setAssetQuantity("1");
@@ -438,8 +439,8 @@ export default function PatrimoinePage() {
         serialNumber: String(formData.get("serialNumber") ?? "").trim(),
         acquiredAt: String(formData.get("acquiredAt") ?? ""),
         inServiceAt: String(formData.get("inServiceAt") ?? ""),
-        acquisitionCost: String(formData.get("acquisitionCost") ?? ""),
-        residualValue: String(formData.get("residualValue") ?? ""),
+        ...(String(formData.get("acquisitionCost") ?? "").trim() ? { acquisitionCost: String(formData.get("acquisitionCost")).trim() } : {}),
+        ...(String(formData.get("residualValue") ?? "").trim() ? { residualValue: String(formData.get("residualValue")).trim() } : {}),
         usefulLifeMonths: Number(formData.get("usefulLifeMonths")),
         currency: String(formData.get("currency") ?? "CDF"),
         assignedTo: String(formData.get("assignedTo") ?? "").trim(),
@@ -1000,7 +1001,7 @@ export default function PatrimoinePage() {
               Fiche du bien patrimonial
             </h2>
             <label className="space-y-2 text-sm font-medium text-slate-700">
-              Numéro d’inventaire *
+              Numéro d’inventaire
               <input
                 required
                 minLength={2}
@@ -1012,7 +1013,7 @@ export default function PatrimoinePage() {
               />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
-              Désignation *
+              Désignation
               <input
                 required
                 minLength={2}
@@ -1041,9 +1042,9 @@ export default function PatrimoinePage() {
                 </label>
                 {categoryGroupNode?.children?.length ? (
                   <label className="space-y-2 text-sm font-medium text-slate-700">Catégorie précise
-                    <select required value={categoryPath?.group.code === categoryGroup ? categoryPath.item.code : ""} onChange={(event) => { const selected = categoryGroupNode.children?.find((item) => item.code === event.target.value); setCategory(selected ? formatAssetCategory(selected) : ""); }} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                    <select required value={categoryPath?.group.code === categoryGroup ? category : ""} onChange={(event) => setCategory(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5">
                       <option value="">Choisir le compte d’immobilisation</option>
-                      {categoryGroupNode.children.map((item) => <option key={item.code} value={item.code}>{item.code} · {item.label}</option>)}
+                      {categoryGroupNode.children.map((item) => { const options = listAssetCategoryOptions(item); return options.length > 1 ? <optgroup key={item.code} label={formatAssetCategory(item)}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup> : <option key={item.code} value={options[0].value}>{options[0].label}</option>; })}
                     </select>
                   </label>
                 ) : <div className="flex items-end"><p className="w-full rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">{category ? `Compte sélectionné : ${category}` : "Sélectionnez une sous-catégorie."}</p></div>}
@@ -1059,7 +1060,7 @@ export default function PatrimoinePage() {
               />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
-              Date d’acquisition *
+              Date d’acquisition
               <input
                 required
                 type="date"
@@ -1074,7 +1075,7 @@ export default function PatrimoinePage() {
               />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
-              Date de mise en service *
+              Date de mise en service
               <input
                 required
                 type="date"
@@ -1086,14 +1087,13 @@ export default function PatrimoinePage() {
               />
               <span className="block text-xs font-normal text-slate-500">Début du calcul d’amortissement indicatif.</span>
             </label>
-            <label className="space-y-2 text-sm font-medium text-slate-700">Quantité initiale *
+            <label className="space-y-2 text-sm font-medium text-slate-700">Quantité initiale
               <input required type="number" min="1" max="100000" step="1" value={assetQuantity} onChange={(event) => setAssetQuantity(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
               <span className="block text-xs font-normal text-slate-500">Les diminutions seront suivies dans les mouvements.</span>
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
-              Coût d’acquisition *
+              Coût d’acquisition
               <input
-                required
                 type="number"
                 min="0"
                 step="0.01"
@@ -1105,7 +1105,6 @@ export default function PatrimoinePage() {
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Valeur résiduelle
               <input
-                required
                 type="number"
                 min="0"
                 step="0.01"
@@ -1115,7 +1114,7 @@ export default function PatrimoinePage() {
               />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
-              Durée d’usage (mois) *
+              Durée d’usage (mois)
               <input
                 required
                 type="number"
@@ -1128,7 +1127,7 @@ export default function PatrimoinePage() {
               />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
-              Devise *
+              Devise
               <select
                 value={currency}
                 onChange={(event) => setCurrency(event.target.value)}
@@ -1393,8 +1392,8 @@ export default function PatrimoinePage() {
             <label className="grid gap-1 text-sm font-medium text-slate-700">Lieu<input maxLength={160} name="location" defaultValue={editingAsset.location ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Date d’acquisition<input required type="date" max={today || undefined} name="acquiredAt" defaultValue={editingAsset.acquiredAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Mise en service<input required type="date" max={today || undefined} name="inServiceAt" defaultValue={editingAsset.inServiceAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Coût d’acquisition<input required type="number" min="0.01" step="0.01" name="acquisitionCost" defaultValue={editingAsset.acquisitionCost} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Valeur résiduelle<input required type="number" min="0" step="0.01" name="residualValue" defaultValue={editingAsset.residualValue} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Coût d’acquisition<input type="number" min="0" step="0.01" name="acquisitionCost" defaultValue={editingAsset.acquisitionCost} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Valeur résiduelle<input type="number" min="0" step="0.01" name="residualValue" defaultValue={editingAsset.residualValue} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Durée d’utilisation (mois)<input required type="number" min="12" max="600" step="1" name="usefulLifeMonths" defaultValue={editingAsset.usefulLifeMonths} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Devise<select name="currency" defaultValue={editingAsset.currency} className="rounded-xl border border-slate-200 px-3 py-2.5"><option value="CDF">CDF</option><option value="USD">USD</option></select></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Notes<textarea maxLength={1000} rows={3} name="notes" defaultValue={editingAsset.notes ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>

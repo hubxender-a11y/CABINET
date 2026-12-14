@@ -93,6 +93,27 @@ describe('FixedAssetsService', () => {
     expect(result[0].netBookValue.toString()).toBe('700');
   });
 
+
+  it('records an asset with zero acquisition cost and zero residual value', async () => {
+    await service.create({
+      assetNumber: 'MAT-ZERO',
+      name: 'Materiel',
+      category: 'Informatique',
+      acquiredAt: '2025-01-15',
+      inServiceAt: '2025-01-15',
+      acquisitionCost: '0',
+      residualValue: '0',
+      usefulLifeMonths: 60,
+      currency: 'USD',
+    }, companyId, userId);
+    expect(transaction.fixedAsset.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({
+        acquisitionCost: new Prisma.Decimal(0),
+        residualValue: new Prisma.Decimal(0),
+      }) }),
+    );
+  });
+
   it('rejects a residual value greater than acquisition cost', async () => {
     await expect(
       service.create(
