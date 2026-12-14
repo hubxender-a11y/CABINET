@@ -19,6 +19,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
+import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
 import { DocumentFooter, DocumentLetterhead } from "@/components/document-letterhead";
@@ -226,6 +227,7 @@ export default function PatrimoinePage() {
   const [assetStatus, setAssetStatus] = useState("");
   const [assetCategoryFamily, setAssetCategoryFamily] = useState("");
   const [assetCategoryFilter, setAssetCategoryFilter] = useState("");
+  const [officeView, setOfficeView] = useState<{ mode: "offices" } | { mode: "all" } | { mode: "office"; key: string; label: string }>({ mode: "offices" });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [userRole, setUserRole] = useState("");
@@ -715,6 +717,8 @@ export default function PatrimoinePage() {
     [asset.assetNumber, asset.name, asset.category, asset.serialNumber, asset.assignedTo, asset.location]
       .join(" ").toLocaleLowerCase("fr").includes(search),
   );
+  const assetOffices = groupAssetOffices(visibleAssets);
+  const displayedAssets = officeView.mode === "office" ? visibleAssets.filter((asset) => assetOfficeKey(asset.location) === officeView.key) : visibleAssets;
   const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
   for (const asset of assets) {
@@ -1225,14 +1229,39 @@ export default function PatrimoinePage() {
             </select>
           </label>
         </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-1 pt-4">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Mode de consultation">
+            <button type="button" aria-pressed={officeView.mode !== "all"} onClick={() => { setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode !== "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Par bureau</button>
+            <button type="button" aria-pressed={officeView.mode === "all"} onClick={() => { setOfficeView({ mode: "all" }); setExpandedAssetId(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode === "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Tout le matériel</button>
+          </div>
+          {!loading && officeView.mode === "offices" && <span className="text-sm text-slate-600" role="status">{assetOffices.filter((office) => office.key).length} bureau(x) · {visibleAssets.length} bien(s)</span>}
+        </div>
+        {officeView.mode === "office" && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3 py-2">
+          <button type="button" className="min-h-10 rounded-lg px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50" onClick={() => { setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }}>← Retour aux bureaux</button>
+          <p className="min-w-0 break-words text-sm text-slate-700" role="status"><strong>{officeView.label}</strong> · {displayedAssets.length} bien(s)</p>
+        </div>}
         {agingAssets.length > 0 && <p role="status" className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">À surveiller : {agingAssets.length} bien(s) ont consommé au moins 80 % de leur durée prévue. Planifiez un entretien ou un remplacement.</p>}
         {loading ? (
           <p className="p-8 text-center text-sm text-slate-500">
             Chargement du patrimoine…
           </p>
-        ) : visibleAssets.length ? (
+
+        ) : officeView.mode === "offices" && assetOffices.length ? (
+          <ul aria-label="Bureaux et emplacements" className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
+            {assetOffices.map((office) => (
+              <li key={office.key} className="min-w-0">
+                <button type="button" onClick={() => { setOfficeView({ mode: "office", key: office.key, label: office.label }); setExpandedAssetId(""); }} className="flex min-h-20 w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-blue-300 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-800"><Building2 className="h-5 w-5" aria-hidden="true" /></span>
+                  <span className="min-w-0 flex-1"><strong className="block break-words text-sm text-slate-900">{office.label}</strong><span className="mt-0.5 block text-xs text-slate-600">{office.count} {office.count === 1 ? "bien" : "biens"}</span></span>
+                  <span className="shrink-0 font-semibold text-blue-800" aria-hidden="true">→</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : displayedAssets.length ? (
           <ul aria-label="Biens patrimoniaux" className="grid grid-cols-1 items-start gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
-            {visibleAssets.map((asset) => (
+            {displayedAssets.map((asset) => (
               <li key={asset.id} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-blue-300 hover:shadow-md">
 
                 <article className="flex flex-col">
