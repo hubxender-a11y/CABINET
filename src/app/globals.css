@@ -3732,6 +3732,7 @@ summary:focus-visible {
   body.print-asset-annual-inventory-mode .asset-annual-print-table tr { break-inside: avoid; }
   body.print-asset-annual-inventory-mode .asset-annual-print-table th { padding: 2mm 1.3mm; background: #083e70 !important; color: #fff !important; text-align: left; print-color-adjust: exact; }
   body.print-asset-annual-inventory-mode .asset-annual-print-table td { padding: 1.8mm 1.3mm; border: 1px solid #b9c7d5; vertical-align: top; }
+  body.print-asset-annual-inventory-mode .asset-annual-print-observation { max-width: 35mm; overflow-wrap: anywhere; }
   body.print-asset-annual-inventory-mode .asset-annual-print-table small { display: block; margin-top: 1mm; color: #5b6776; font-size: 6pt; }
   body.print-asset-annual-inventory-mode .asset-annual-print-summary { display: flex; justify-content: space-between; gap: 5mm; padding: 3mm 0; border-bottom: 1px solid #9eafc1; font-size: 7.5pt; }
   body.print-asset-annual-inventory-mode .asset-annual-print-legend { padding-top: 3mm; font-size: 7pt; }

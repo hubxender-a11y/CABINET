@@ -28,12 +28,19 @@ export function officeAssetsForPrint<T extends OfficePrintAsset>(assets: readonl
     .sort((a,b) => a.assetNumber.localeCompare(b.assetNumber, "fr", { numeric: true }));
 }
 
+export function shortInventoryObservation(value?: string | null) {
+  const line = value?.trim().replace(/\s+/g, " ") ?? "";
+  return line.length > 120 ? line.slice(0, 119).trimEnd() + "…" : line;
+}
+
+export function inventoryUsdValue(value: string | number | null | undefined, currency?: string | null) {
+  if (currency !== "USD" || value == null || String(value).trim() === "") return "";
+  const amount = Number(value);
+  return Number.isFinite(amount) ? new Intl.NumberFormat("fr-CD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount) : "";
+}
+
 function acquisitionCostLabel(asset: OfficePrintAsset): string {
-  const raw = asset.acquisitionCost?.trim();
-  if (!raw) return "–";
-  const amount = Number(raw);
-  if (!Number.isFinite(amount)) return "–";
-  return new Intl.NumberFormat("fr-CD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+  return inventoryUsdValue(asset.acquisitionCost, asset.currency);
 }
 
 export function printOfficeAssets(label: string, assets: readonly OfficePrintAsset[], header: PrintHeader) {
@@ -76,14 +83,12 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   const locationCodes = [...new Set(assets.map(asset => asset.locationCode?.trim()).filter(Boolean))];
   add(main,"p","Local : " + (header.singleOffice && locationCodes.length === 1 ? locationCodes[0] + " · " : "") + label);
   if(header.filters) add(main,"p",header.filters);
-  add(main,"p",assets.length+" fiche(s) · "+new Intl.DateTimeFormat("fr-CD",{dateStyle:"long",timeZone:"Africa/Kinshasa"}).format(new Date()));
   const table = add(main,"table");
   const heads = add(add(table,"thead"),"tr");
   const locationsInRows = !header.singleOffice || locationCodes.length > 1;
-  const currencies = [...new Set(assets.map(asset => asset.currency?.trim() || ""))].sort((a,b) => Number(b === "USD") - Number(a === "USD") || a.localeCompare(b));
   const names = ["N°", "Désignation de l’article", "Code du matériel", "Quantité", "État",
     ...(locationsInRows ? ["Local"] : []), "Date d’acquisition",
-    ...currencies.map(currency => currency ? "Valeur (" + currency + ")" : "Valeur (devise non renseignée)"), "Observation"];
+    "Valeur (USD)", "Observation"];
   for (const name of names) add(heads,"th",name).scope = "col";
   const body = add(table,"tbody");
   for (const [index,asset] of assets.entries()) {
@@ -91,12 +96,14 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     const local = [asset.locationCode?.trim(), asset.location?.trim()].filter(Boolean).join(" · ") || "—";
     const values = [index+1, asset.name, asset.assetNumber, asset.quantity, physicalConditionLabel(asset.physicalCondition),
       ...(locationsInRows ? [local] : []), asset.acquiredAt?.slice(0,10).split("-").reverse().join("/") || "—",
-      ...currencies.map(currency => (asset.currency?.trim() || "") === currency ? acquisitionCostLabel(asset) : "—"), asset.notes?.trim() || "—"];
+      acquisitionCostLabel(asset), shortInventoryObservation(asset.notes)];
     for (const [column,value] of values.entries()) {
       const cell = add(row,"td",String(value));
       if (names[column] === "Quantité" || names[column].startsWith("Valeur (")) cell.className = "numeric";
+      if (names[column] === "Observation") cell.style.maxWidth = "35mm";
     }
   }
+  if (assets.some(asset => asset.currency && asset.currency !== "USD")) add(main, "p", "Les anciennes valeurs dans une autre devise ne sont pas reprises dans les montants USD.");
   popup.focus();
   return true;
 }

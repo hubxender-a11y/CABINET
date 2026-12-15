@@ -20,7 +20,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel } from "@/lib/fixed-asset-office-print";
+import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation } from "@/lib/fixed-asset-office-print";
 import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
@@ -182,6 +182,7 @@ function requestedPeriodFromLocation() {
 }
 
 function formatAmount(value: string | number, currency: string) {
+  if (currency !== "USD") return "Non renseigné en USD";
   return new Intl.NumberFormat("fr-CD", {
     style: "currency",
     currency,
@@ -268,7 +269,6 @@ export default function PatrimoinePage() {
   const [residualValue, setResidualValue] = useState("0");
   const [usefulLifeMonths, setUsefulLifeMonths] = useState("60");
   const [assetQuantity, setAssetQuantity] = useState("1");
-  const [currency, setCurrency] = useState("CDF");
   const [assignedTo, setAssignedTo] = useState("");
   const [location, setLocation] = useState("");
   const [notes, setNotes] = useState("");
@@ -396,7 +396,7 @@ export default function PatrimoinePage() {
         residualValue: residualValue.trim() || "0",
         usefulLifeMonths: Number(usefulLifeMonths),
         quantity: Number(assetQuantity),
-        currency,
+        currency: "USD",
         ...(serialNumber.trim() ? { serialNumber: serialNumber.trim() } : {}),
         ...(assignedTo.trim() ? { assignedTo: assignedTo.trim() } : {}),
         ...(location.trim() ? { location: location.trim() } : {}),
@@ -470,7 +470,6 @@ export default function PatrimoinePage() {
         ...(String(formData.get("acquisitionCost") ?? "").trim() ? { acquisitionCost: String(formData.get("acquisitionCost")).trim() } : {}),
         ...(String(formData.get("residualValue") ?? "").trim() ? { residualValue: String(formData.get("residualValue")).trim() } : {}),
         usefulLifeMonths: Number(formData.get("usefulLifeMonths")),
-        currency: String(formData.get("currency") ?? "CDF"),
         assignedTo: String(formData.get("assignedTo") ?? "").trim(),
         location: String(formData.get("location") ?? "").trim(),
         locationCode: String(formData.get("locationCode") ?? "").trim() || null,
@@ -802,7 +801,7 @@ export default function PatrimoinePage() {
   const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
   for (const asset of assets) {
-    if (asset.status === "DISPOSED") continue;
+    if (asset.status === "DISPOSED" || asset.currency !== "USD") continue;
     activeValues.set(asset.currency, (activeValues.get(asset.currency) ?? 0) + Number(asset.netBookValue));
   }
   const canCloseInventory = ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER", "PLATFORM_SUPER_ADMIN"].includes(userRole);
@@ -980,7 +979,7 @@ export default function PatrimoinePage() {
           {requestedInventory && !inventoriesLoading && !closedInventory && <p role="status">Inventaire introuvable dans cette entreprise.</p>}
           {closedInventory && <div className="asset-annual-selected"><div><h4>Fiche {closedInventory.year} · {closedInventory.site}</h4><p>{closedInventory.itemCount} matériel(s) · clôturé le {formatDate(closedInventory.createdAt)} par {closedInventory.createdByName}</p>{closedInventory.note && <p className="asset-annual-selected-note">{closedInventory.note}</p>}</div><button type="button" className="asset-annual-close" onClick={() => printAnnualInventory(closedInventory)}><Printer className="h-4 w-4" /> Imprimer / Enregistrer en PDF</button></div>}
           {requestedInventory && closedInventory && <div className="asset-annual-table-wrap" role="region" aria-label="Détail de l’inventaire archivé" tabIndex={0}>
-            <table className="asset-annual-table"><thead><tr><th>Code du matériel</th><th>Désignation de l’article</th><th>Local</th><th>Quantité</th><th>État</th><th>Date d’acquisition</th><th>Valeur</th><th>Observation</th></tr></thead><tbody>{closedInventory.items.map(item => <tr key={item.assetId}><td>{item.assetNumber}</td><td>{item.name}</td><td>{[item.locationCode,item.location].filter(Boolean).join(" · ")}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{item.acquiredAt?.slice(0,10).split("-").reverse().join("/") || "—"}</td><td>{formatAmount(item.value,item.currency)}</td><td>{item.observation || "—"}</td></tr>)}</tbody></table>
+            <table className="asset-annual-table"><thead><tr><th>Code du matériel</th><th>Désignation de l’article</th><th>Local</th><th>Quantité</th><th>État</th><th>Date d’acquisition</th><th>Valeur (USD)</th><th>Observation</th></tr></thead><tbody>{closedInventory.items.map(item => <tr key={item.assetId}><td>{item.assetNumber}</td><td>{item.name}</td><td>{[item.locationCode,item.location].filter(Boolean).join(" · ")}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{item.acquiredAt?.slice(0,10).split("-").reverse().join("/") || "—"}</td><td>{inventoryUsdValue(item.value,item.currency)}</td><td>{item.observation || ""}</td></tr>)}</tbody></table>
           </div>}
         </div>
       </section>}
@@ -1017,10 +1016,10 @@ export default function PatrimoinePage() {
               <article><span>Mouvements de la période</span><strong>{periodReport.movementCount}</strong></article>
             </div>
             <div className="asset-period-values">
-              {Object.entries(periodReport.totals).map(([code, values]) => (
+              {Object.entries(periodReport.totals).filter(([code]) => code === "USD").map(([code, values]) => (
                 <p key={code}>Valeur d’acquisition détenue : <strong>{formatAmount(values.acquisitionCost, code)}</strong><span> · Valeur nette indicative : <strong>{formatAmount(values.netBookValue, code)}</strong></span></p>
               ))}
-              {!Object.keys(periodReport.totals).length && <p>Aucun bien acquis avant la clôture de cette période.</p>}
+              {!periodReport.totals.USD && <p>Aucune valeur en USD pour cette période.</p>}
             </div>
             {periodReport.assets.some((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, periodReport.through).percentUsed >= 80) && <p role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">Alerte : {periodReport.assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, periodReport.through).percentUsed >= 80).length} bien(s) ont consommé au moins 80 % de leur durée prévue.</p>}
             <div className="overflow-x-auto">
@@ -1222,14 +1221,7 @@ export default function PatrimoinePage() {
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Devise
-              <select
-                value={currency}
-                onChange={(event) => setCurrency(event.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
-              >
-                <option value="CDF">CDF</option>
-                <option value="USD">USD</option>
-              </select>
+              <input value="USD" readOnly className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Affecté à
@@ -1258,9 +1250,9 @@ export default function PatrimoinePage() {
               <select name="physicalCondition"  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select>
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700 sm:col-span-2">
-              Notes
+              Observation (facultative)
               <input
-                maxLength={1000}
+                maxLength={240}
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
@@ -1503,10 +1495,10 @@ export default function PatrimoinePage() {
             <label className="grid gap-1 text-sm font-medium text-slate-700">État physique<select name="physicalCondition" defaultValue={editingAsset.physicalCondition ?? ""} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Date d’acquisition<input required type="date" max={today || undefined} name="acquiredAt" defaultValue={editingAsset.acquiredAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Mise en service<input required type="date" max={today || undefined} name="inServiceAt" defaultValue={editingAsset.inServiceAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Coût d’acquisition<input type="number" min="0" step="0.01" name="acquisitionCost" defaultValue={editingAsset.acquisitionCost} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Valeur résiduelle<input type="number" min="0" step="0.01" name="residualValue" defaultValue={editingAsset.residualValue} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Coût d’acquisition<input type="number" min="0" step="0.01" name="acquisitionCost" disabled={editingAsset.currency !== "USD"} defaultValue={editingAsset.currency === "USD" ? editingAsset.acquisitionCost : ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Valeur résiduelle<input type="number" min="0" step="0.01" name="residualValue" disabled={editingAsset.currency !== "USD"} defaultValue={editingAsset.currency === "USD" ? editingAsset.residualValue : ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Durée d’utilisation (mois)<input required type="number" min="12" max="600" step="1" name="usefulLifeMonths" defaultValue={editingAsset.usefulLifeMonths} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Devise<select name="currency" defaultValue={editingAsset.currency} className="rounded-xl border border-slate-200 px-3 py-2.5"><option value="CDF">CDF</option><option value="USD">USD</option></select></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Devise<input readOnly value={editingAsset.currency === "USD" ? "USD" : "Devise historique (montants conservés)"} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Notes<textarea maxLength={1000} rows={3} name="notes" defaultValue={editingAsset.notes ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Photo du matériel · JPG ou PNG, 2 Mo max<input type="file" name="photo" accept="image/jpeg,image/png" className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />{editingAsset.hasPhoto && <span className="text-xs text-slate-500">Une photo est déjà enregistrée. La nouvelle la remplacera.</span>}</label>
             {editingAsset.hasPhoto && <label className="flex items-center gap-2 text-sm text-slate-600 sm:col-span-2"><input type="checkbox" name="removePhoto" /> Supprimer la photo actuelle</label>}
@@ -1640,16 +1632,17 @@ export default function PatrimoinePage() {
       {annualPrintInventory && <div className="asset-annual-inventory-print" aria-hidden="true">
         {[...new Set(annualPrintInventory.items.map((item) => item.location || annualPrintInventory.site))].map((site) => {
           const siteItems = annualPrintInventory.items.filter((item) => (item.location || annualPrintInventory.site) === site);
-          const totals = new Map<string, number>();
-          for (const item of siteItems) totals.set(item.currency, (totals.get(item.currency) ?? 0) + Number(item.value));
+          const usdItems = siteItems.filter(item => item.currency === "USD");
+          const totalUsd = usdItems.reduce((sum, item) => sum + Number(item.value), 0);
           return <section className="asset-annual-print-page" key={site}>
             <DocumentLetterhead />
-            <div className="asset-annual-print-title"><h1>Inventaire des immobilisations au 31 décembre {annualPrintInventory.year}</h1><div><span><strong>Local :</strong> {[...new Set(siteItems.map(item => item.locationCode).filter(Boolean))].length === 1 ? [...new Set(siteItems.map(item => item.locationCode).filter(Boolean))][0] + " · " : ""}{site}</span><span><strong>Date du comptage :</strong> {formatDate(annualPrintInventory.inventoryDate)}</span></div></div>
+            <div className="asset-annual-print-title"><h1>Inventaire des immobilisations au 31 décembre {annualPrintInventory.year}</h1><div><span><strong>Local :</strong> {[...new Set(siteItems.map(item => item.locationCode).filter(Boolean))].length === 1 ? [...new Set(siteItems.map(item => item.locationCode).filter(Boolean))][0] + " · " : ""}{site}</span></div></div>
             {annualPrintInventory.note && <p className="asset-annual-print-note"><strong>Note de clôture :</strong> {annualPrintInventory.note}</p>}
-            <table className="asset-annual-print-table"><thead><tr><th>N°</th><th>Désignation de l’article</th><th>Code du matériel</th><th>Quantité</th><th>État</th><th>Date d’acquisition</th>{[...totals.keys()].map(code => <th key={code}>Valeur ({code})</th>)}<th>Observation</th></tr></thead><tbody>
-              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td>{item.assetNumber}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{item.acquiredAt ? item.acquiredAt.slice(0,10).split("-").reverse().join("/") : "—"}</td>{[...totals.keys()].map(code => <td key={code}>{code === item.currency ? new Intl.NumberFormat("fr-CD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(item.value)) : "—"}</td>)}<td>{item.observation || "—"}</td></tr>)}
+            <table className="asset-annual-print-table"><thead><tr><th>N°</th><th>Désignation de l’article</th><th>Code du matériel</th><th>Quantité</th><th>État</th><th>Date d’acquisition</th><th>Valeur (USD)</th><th>Observation</th></tr></thead><tbody>
+              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td>{item.assetNumber}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{item.acquiredAt ? item.acquiredAt.slice(0,10).split("-").reverse().join("/") : "—"}</td><td>{inventoryUsdValue(item.value,item.currency)}</td><td className="asset-annual-print-observation">{shortInventoryObservation(item.observation)}</td></tr>)}
             </tbody></table>
-            <div className="asset-annual-print-summary"><p>{siteItems.length} référence(s) inventoriée(s) · quantités constatées : {siteItems.reduce((sum, item) => sum + item.quantity, 0)}</p>{[...totals].map(([code, value]) => <strong key={code}>Valeur d’acquisition : {formatAmount(value, code)}</strong>)}</div>
+            <div className="asset-annual-print-summary"><p>{siteItems.length} référence(s) inventoriée(s) · quantités constatées : {siteItems.reduce((sum, item) => sum + item.quantity, 0)}</p>{usdItems.length > 0 && <strong>Valeur (USD) : {inventoryUsdValue(totalUsd,"USD")}</strong>}</div>
+            {siteItems.some(item => item.currency !== "USD") && <p className="asset-annual-print-legend">Les anciennes valeurs dans une autre devise ne sont pas reprises dans les montants USD.</p>}
             <p className="asset-annual-print-legend"><strong>État physique :</strong> TB Très bon · B Bon · MR Mauvais, à réparer · MD Mauvais, à déclasser</p>
             <div className="asset-annual-signatures"><div><span>Responsable du local</span><small>Nom, date et signature</small></div><div><span>Administration</span><small>Nom, date et signature</small></div><div><span>Associé-Gérant</span><small>Nom, date et signature</small></div></div>
             <p className="asset-annual-print-audit">Fiche clôturée dans le logiciel par {annualPrintInventory.createdByName} · {formatDate(annualPrintInventory.createdAt)} · Exercice {annualPrintInventory.year}</p>
