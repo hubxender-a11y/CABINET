@@ -44,6 +44,11 @@ export class FixedAssetsController {
     return this.assets.listInventories(request.user!.companyId);
   }
 
+  @Get('inventory-archives')
+  listInventoryArchives(@Req() request: AuthenticatedRequest) {
+    return this.assets.listInventoryArchives(request.user!.companyId);
+  }
+
   @Post('inventories')
   @Roles(
     UserRole.COMPANY_ADMIN,

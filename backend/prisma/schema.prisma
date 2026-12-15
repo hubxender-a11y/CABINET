@@ -360,6 +360,8 @@ model FixedAsset {
   status           String               @default("ACTIVE")
   assignedTo       String?
   location         String?
+  locationCode     String?
+  physicalCondition String?
   notes            String?
   originalQuantity Int                  @default(1)
   quantity         Int                  @default(1)

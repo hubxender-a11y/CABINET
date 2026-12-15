@@ -16,6 +16,8 @@ import {
 import { Type } from 'class-transformer';
 
 const moneyAmount = /^\d{1,16}(?:\.\d{1,2})?$/;
+const registerPhysicalConditions = ['VERY_GOOD', 'GOOD', 'POOR'] as const;
+
 const assetCurrencies = ['CDF', 'USD'] as const;
 const movementTypes = [
   'ASSIGNMENT',
@@ -85,6 +87,15 @@ export class CreateFixedAssetDto {
   @IsString()
   @MaxLength(160)
   location?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  locationCode?: string;
+
+  @IsOptional()
+  @IsIn(registerPhysicalConditions)
+  physicalCondition?: (typeof registerPhysicalConditions)[number];
 
   @IsOptional()
   @IsString()
@@ -162,6 +173,15 @@ export class UpdateFixedAssetDto {
   @IsString()
   @MaxLength(160)
   location?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  locationCode?: string | null;
+
+  @IsOptional()
+  @IsIn(registerPhysicalConditions)
+  physicalCondition?: (typeof registerPhysicalConditions)[number] | null;
 
   @IsOptional()
   @IsString()

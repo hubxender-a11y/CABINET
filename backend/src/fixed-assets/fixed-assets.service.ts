@@ -39,6 +39,14 @@ export class FixedAssetsService {
     });
   }
 
+  listInventoryArchives(companyId: string) {
+    return this.prisma.fixedAssetInventory.findMany({
+      where: { companyId },
+      orderBy: { year: 'desc' },
+      select: { id: true, year: true, inventoryDate: true, site: true, itemCount: true, createdAt: true },
+    });
+  }
+
   async closeInventory(
     dto: CreateFixedAssetInventoryDto,
     companyId: string,
@@ -105,6 +113,7 @@ export class FixedAssetsService {
         currency: asset.currency,
         assignedTo: asset.assignedTo,
         location: item.location?.trim() || asset.location || 'Local à préciser',
+        locationCode: !item.location?.trim() || item.location.trim().toLocaleLowerCase('fr') === asset.location?.trim().toLocaleLowerCase('fr') ? asset.locationCode : null,
         observation: item.observation?.trim() || '',
       };
     });
@@ -324,7 +333,7 @@ export class FixedAssetsService {
         id: true, companyId: true, assetNumber: true, name: true, category: true,
         serialNumber: true, acquiredAt: true, inServiceAt: true, acquisitionCost: true,
         residualValue: true, usefulLifeMonths: true, originalQuantity: true, quantity: true,
-        currency: true, status: true, assignedTo: true, location: true, notes: true,
+        currency: true, status: true, assignedTo: true, location: true, locationCode: true, physicalCondition: true, notes: true,
         photoSize: true, createdAt: true, updatedAt: true,
         movements: {
           select: {
@@ -425,6 +434,8 @@ export class FixedAssetsService {
             currency: dto.currency,
             assignedTo: dto.assignedTo?.trim() || null,
             location: dto.location?.trim() || null,
+            locationCode: dto.locationCode?.trim() || null,
+            physicalCondition: dto.physicalCondition ?? null,
             notes: dto.notes?.trim() || null,
             photoData,
             photoMimeType: photoData ? dto.photoMimeType! : null,
@@ -513,6 +524,8 @@ export class FixedAssetsService {
             currency: dto.currency ?? asset.currency,
             assignedTo: dto.assignedTo === undefined ? asset.assignedTo : dto.assignedTo?.trim() || null,
             location: dto.location === undefined ? asset.location : dto.location?.trim() || null,
+            locationCode: dto.locationCode === undefined ? (dto.location !== undefined && (dto.location?.trim() || null) !== asset.location ? null : asset.locationCode) : dto.locationCode?.trim() || null,
+            physicalCondition: dto.physicalCondition === undefined ? asset.physicalCondition : dto.physicalCondition,
             notes: dto.notes === undefined ? asset.notes : dto.notes?.trim() || null,
             ...(photoData !== undefined ? { photoData, photoMimeType: photoData ? dto.photoMimeType! : null, photoSize: photoData?.length ?? null } : {}),
           },
@@ -651,6 +664,7 @@ export class FixedAssetsService {
         data: {
           assignedTo: nextAssignee,
           location: nextLocation,
+          ...(nextLocation !== asset.location ? { locationCode: null } : {}),
           status: nextStatus,
           quantity: asset.quantity + quantityDelta,
         },
