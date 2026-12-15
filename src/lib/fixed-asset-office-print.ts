@@ -57,6 +57,22 @@ function acquisitionCostLabel(asset: OfficePrintAsset): string {
   return inventoryUsdValue(asset.acquisitionCost, asset.currency);
 }
 
+export function inventoryPrintColumns(codes: readonly string[], includeLocal: boolean) {
+  const longest = codes.reduce((n, code) => Math.max(n, [...code].length), 0);
+  const extra = Math.min(includeLocal ? 8 : 12, Math.max(0, Math.ceil((longest - 16) / 4)));
+  const columns = includeLocal
+    ? [4, 22 - extra, 11 + extra, 6, 9, 13, 12, 12, 11]
+    : [4, 29 - extra, 12 + extra, 7, 11, 12, 12, 13];
+  return { columns, code: columns[2], value: columns.at(-2)! };
+}
+
+export function inventoryOneLineSize(text: string, widthPercent: number, maxPointSize: number) {
+  const availablePoints = (265 * widthPercent / 100 - 4) * 72 / 25.4;
+  // Monospace glyphs fit within the print cell, including long unbroken codes.
+  const units = [...text].reduce((sum, char) => sum + (/[^\u0000-\u00ff]/.test(char) ? 1.1 : 0.66), 0);
+  return Math.min(maxPointSize, Math.floor(10 * availablePoints / Math.max(units, 1)) / 10) + "pt";
+}
+
 export function printOfficeAssets(label: string, assets: readonly OfficePrintAsset[], header: PrintHeader) {
   if (!assets.length) return false;
   const popup = window.open("", "_blank");
@@ -72,7 +88,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     parent.append(element);
     return element;
   }
-  add(doc.head, "style", "@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:24px auto;padding:0 16px;max-width:1150px;font:11pt system-ui,sans-serif;color:#172321}h1{font-size:19pt;margin:.25em 0}p{margin:.4em 0 1em}table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:9pt}th,td{border:1px solid #bac4c7;text-align:left;padding:5px;vertical-align:top;overflow-wrap:anywhere}th{background:#eef2f3}.numeric{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}button{font:inherit;padding:8px 14px;margin-bottom:16px;cursor:pointer}@media print{body{margin:0;padding:0;max-width:none}button{display:none}h1{break-after:avoid}}.company{border-bottom:2px solid #003367;padding-bottom:8px;margin-bottom:12px}.company img{display:block;max-height:18mm;max-width:65mm;object-fit:contain;margin-bottom:4px}.company p{margin:2px 0;font-size:9pt}.local-meta{margin:0 0 9px}.local-meta p{margin:2px 0}.local-meta strong{font-weight:700}");
+  add(doc.head, "style", "@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:24px auto;padding:0 16px;max-width:1150px;font:11pt system-ui,sans-serif;color:#172321}h1{font-size:19pt;margin:.25em 0}p{margin:.4em 0 1em}table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:750px;font-size:9pt}th,td{border:1px solid #bac4c7;text-align:left;padding:5px;vertical-align:top;overflow-wrap:anywhere}th{background:#eef2f3}.numeric{text-align:right;white-space:nowrap}.inventory-inline{white-space:nowrap;overflow-wrap:normal}.inventory-inline-code,.inventory-inline-value{font-family:Consolas," + "ui-monospace,monospace;font-variant-numeric:tabular-nums}.inventory-inline-year{text-align:center;font-variant-numeric:tabular-nums}tr{break-inside:avoid}thead{display:table-header-group}button{font:inherit;padding:8px 14px;margin-bottom:16px;cursor:pointer}@media print{body{margin:0;padding:0;max-width:none}button{display:none}table{min-width:0}h1{break-after:avoid}}.company{border-bottom:2px solid #003367;padding-bottom:8px;margin-bottom:12px}.company img{display:block;max-height:18mm;max-width:65mm;object-fit:contain;margin-bottom:4px}.company p{margin:2px 0;font-size:9pt}.local-meta{margin:0 0 9px}.local-meta p{margin:2px 0}.local-meta strong{font-weight:700}");
   const main = add(doc.body,"main");
   const print = add(main,"button","Imprimer / Enregistrer en PDF");
   print.type = "button";
@@ -107,13 +123,20 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   const table = add(main,"table");
   const locationsInRows = !header.singleOffice || locationCodes.length > 1;
   const group = add(table,"colgroup");
-  const widths = locationsInRows ? [4, 23, 10, 6, 10, 14, 11, 10, 12] : [4, 30, 11, 7, 11, 12, 11, 14];
-  for (const width of widths) add(group,"col").style.width = width + "%";
+  const layout = inventoryPrintColumns(assets.map(asset => asset.assetNumber), locationsInRows);
+  for (const width of layout.columns) add(group,"col").style.width = width + "%";
   const heads = add(add(table,"thead"),"tr");
   const names = ["N°", "Désignation de l’article", "Code du bien", "Quantité", "État",
     ...(locationsInRows ? ["Local"] : []), "Année d’acquisition",
     "Valeur (USD)", "Observation"];
-  for (const name of names) add(heads,"th",name).scope = "col";
+  for (const name of names) {
+    const cell = add(heads,"th",name);
+    cell.scope = "col";
+    if (name === "Code du bien" || name === "Année d’acquisition" || name === "Valeur (USD)") {
+      cell.className = "inventory-inline";
+      cell.style.fontSize = "8pt";
+    }
+  }
   const body = add(table,"tbody");
   for (const [index,asset] of assets.entries()) {
     const row = add(body,"tr");
@@ -124,6 +147,15 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     for (const [column,value] of values.entries()) {
       const cell = add(row,"td",String(value));
       if (names[column] === "Quantité" || names[column].startsWith("Valeur (")) cell.className = "numeric";
+      if (names[column] === "Code du bien") {
+        cell.className = "inventory-inline inventory-inline-code";
+        cell.style.fontSize = inventoryOneLineSize(String(value), layout.code, 8.5);
+      }
+      if (names[column] === "Année d’acquisition") cell.className = "inventory-inline inventory-inline-year";
+      if (names[column] === "Valeur (USD)") {
+        cell.className = "numeric inventory-inline inventory-inline-value";
+        cell.style.fontSize = inventoryOneLineSize(String(value), layout.value, 8);
+      }
       if (names[column] === "Observation") cell.style.maxWidth = "35mm";
     }
   }

@@ -20,7 +20,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventorySheetTitle, inventoryAcquisitionYear } from "@/lib/fixed-asset-office-print";
+import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventorySheetTitle, inventoryAcquisitionYear, inventoryPrintColumns, inventoryOneLineSize } from "@/lib/fixed-asset-office-print";
 import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
@@ -1634,14 +1634,15 @@ export default function PatrimoinePage() {
       {annualPrintInventory && <div className="asset-annual-inventory-print" aria-hidden="true">
         {[...new Set(annualPrintInventory.items.map((item) => item.location || annualPrintInventory.site))].map((site) => {
           const siteItems = annualPrintInventory.items.filter((item) => (item.location || annualPrintInventory.site) === site);
+          const layout = inventoryPrintColumns(siteItems.map(item => item.assetNumber), false);
           const usdItems = siteItems.filter(item => item.currency === "USD");
           const totalUsd = usdItems.reduce((sum, item) => sum + Number(item.value), 0);
           return <section className="asset-annual-print-page" key={site}>
             <DocumentLetterhead />
             <div className="asset-annual-print-title"><h1>{inventorySheetTitle(annualPrintInventory.year)}</h1><div><span><strong>Local :</strong> {inventoryLocalNumber(siteItems)}</span><span><strong>Nom du local :</strong> {site}</span></div></div>
             {annualPrintInventory.note && <p className="asset-annual-print-note"><strong>Note de clôture :</strong> {annualPrintInventory.note}</p>}
-            <table className="asset-annual-print-table"><colgroup>{[4,30,11,7,11,12,11,14].map((width,index) => <col key={index} style={{width: width + "%"}} />)}</colgroup><thead><tr><th>N°</th><th>Désignation de l’article</th><th>Code du bien</th><th>Quantité</th><th>État</th><th>Année d’acquisition</th><th>Valeur (USD)</th><th>Observation</th></tr></thead><tbody>
-              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td>{item.assetNumber}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{inventoryAcquisitionYear(item.acquiredAt,item.acquisitionYear)}</td><td>{inventoryUsdValue(item.value,item.currency)}</td><td className="asset-annual-print-observation">{shortInventoryObservation(item.observation)}</td></tr>)}
+            <table className="asset-annual-print-table"><colgroup>{layout.columns.map((width,index) => <col key={index} style={{width: width + "%"}} />)}</colgroup><thead><tr><th>N°</th><th>Désignation de l’article</th><th className="asset-annual-inline">Code du bien</th><th>Quantité</th><th>État</th><th className="asset-annual-inline">Année d’acquisition</th><th className="asset-annual-inline">Valeur (USD)</th><th>Observation</th></tr></thead><tbody>
+              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td className="asset-annual-inline asset-annual-mono" style={{fontSize: inventoryOneLineSize(item.assetNumber, layout.code, 8)}}>{item.assetNumber}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td className="asset-annual-inline asset-annual-year">{inventoryAcquisitionYear(item.acquiredAt,item.acquisitionYear)}</td><td className="asset-annual-inline asset-annual-mono asset-annual-value" style={{fontSize: inventoryOneLineSize(inventoryUsdValue(item.value,item.currency), layout.value, 7.5)}}>{inventoryUsdValue(item.value,item.currency)}</td><td className="asset-annual-print-observation">{shortInventoryObservation(item.observation)}</td></tr>)}
             </tbody></table>
             <div className="asset-annual-print-summary"><p>{siteItems.length} référence(s) inventoriée(s) · quantités constatées : {siteItems.reduce((sum, item) => sum + item.quantity, 0)}</p>{usdItems.length > 0 && <strong>Valeur (USD) : {inventoryUsdValue(totalUsd,"USD")}</strong>}</div>
             {siteItems.some(item => item.currency !== "USD") && <p className="asset-annual-print-legend">Les anciennes valeurs dans une autre devise ne sont pas reprises dans les montants USD.</p>}
