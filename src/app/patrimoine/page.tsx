@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import Image from "next/image";
+import AssetIntake from "@/components/fixed-asset-intake";
 import {
   Archive,
   BadgeCheck,
@@ -1212,6 +1213,7 @@ export default function PatrimoinePage() {
         )}
 
       {activeTab === "register" && <section id="asset-panel-register" role="tabpanel" aria-labelledby="asset-tab-register" className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        {printCompany?.id && /^cabinet transparency$/i.test(companyDisplayName(printCompany).trim()) && ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) && <AssetIntake key={printCompany.id} assets={assets} onComplete={(draft) => { setAssetNumber(draft.code); setName(draft.name); setLocation(draft.office); setCategory(""); setCategoryFamily(""); setCategoryGroup(""); setSerialNumber(""); setAssignedTo(""); setNotes(""); setAcquiredAt(""); setInServiceAt(""); setAcquisitionCost("0"); setResidualValue("0"); setUsefulLifeMonths("60"); setAssetQuantity("1"); setActiveTab("new"); }} />}
         <div className="flex items-center justify-between border-b border-slate-100 p-4">
           <div>
             <h2 className="font-semibold text-slate-900">
