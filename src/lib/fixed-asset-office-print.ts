@@ -4,17 +4,24 @@ type OfficePrintAsset = {
   location?: string | null;
   assetNumber: string;
   name: string;
-  category: string;
+  locationCode?: string | null;
+  physicalCondition?: string | null;
+  notes?: string | null;
   quantity: number;
-  status: string;
-  serialNumber?: string | null;
-  assignedTo?: string | null;
   acquiredAt?: string | null;
   acquisitionCost?: string | null;
   currency?: string | null;
 };
 
-type PrintHeader = { name: string; logo: string; identifiers: string; address: string; filters: string; singleOffice?: boolean };
+export const assetPhysicalConditions = [
+  ["VERY_GOOD", "Très bon état"], ["GOOD", "Bon état"], ["POOR", "Mauvais état"],
+] as const;
+
+export function physicalConditionLabel(value?: string | null) {
+  return assetPhysicalConditions.find(([code]) => code === value)?.[1] ?? "Non renseigné";
+}
+
+type PrintHeader = { name: string; logo: string; identifiers: string; address: string; filters: string; year: string; singleOffice?: boolean };
 
 export function officeAssetsForPrint<T extends OfficePrintAsset>(assets: readonly T[], key?: string): T[] {
   return assets.filter(asset => key === undefined || assetOfficeKey(asset.location) === key)
@@ -26,24 +33,25 @@ function acquisitionCostLabel(asset: OfficePrintAsset): string {
   if (!raw) return "–";
   const amount = Number(raw);
   if (!Number.isFinite(amount)) return "–";
-  return new Intl.NumberFormat("fr-CD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount) + (asset.currency ? " " + asset.currency : "");
+  return new Intl.NumberFormat("fr-CD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
 }
 
-export function printOfficeAssets(label: string, assets: readonly OfficePrintAsset[], statusLabel: (status: string) => string, header: PrintHeader) {
+export function printOfficeAssets(label: string, assets: readonly OfficePrintAsset[], header: PrintHeader) {
   if (!assets.length) return false;
   const popup = window.open("", "_blank");
   if (!popup) return false;
   popup.opener = null;
   const doc = popup.document;
   doc.documentElement.lang = "fr";
-  doc.title = "Liste du matériel - " + label;
+  const title = "Inventaire des immobilisations au 31 décembre " + header.year;
+  doc.title = title;
   function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, value?: string) {
     const element = doc.createElement(tag);
     if (value !== undefined) element.textContent = value;
     parent.append(element);
     return element;
   }
-  add(doc.head, "style", "@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:24px auto;padding:0 16px;max-width:1150px;font:11pt system-ui,sans-serif;color:#172321}h1{font-size:19pt;margin:.25em 0}p{margin:.4em 0 1em}table{border-collapse:collapse;width:100%;font-size:10pt}th,td{border:1px solid #bac4c7;text-align:left;padding:6px;overflow-wrap:anywhere}th{background:#eef2f3}th:nth-child(5),td:nth-child(5),.cost{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}button{font:inherit;padding:8px 14px;margin-bottom:16px;cursor:pointer}@media print{body{margin:0;padding:0;max-width:none}button{display:none}h1{break-after:avoid}}.company{border-bottom:2px solid #003367;padding-bottom:8px;margin-bottom:12px}.company img{display:block;max-height:18mm;max-width:65mm;object-fit:contain;margin-bottom:4px}.company p{margin:2px 0;font-size:9pt}");
+  add(doc.head, "style", "@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:24px auto;padding:0 16px;max-width:1150px;font:11pt system-ui,sans-serif;color:#172321}h1{font-size:19pt;margin:.25em 0}p{margin:.4em 0 1em}table{border-collapse:collapse;width:100%;font-size:10pt}th,td{border:1px solid #bac4c7;text-align:left;padding:6px;overflow-wrap:anywhere}th{background:#eef2f3}.numeric{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}button{font:inherit;padding:8px 14px;margin-bottom:16px;cursor:pointer}@media print{body{margin:0;padding:0;max-width:none}button{display:none}h1{break-after:avoid}}.company{border-bottom:2px solid #003367;padding-bottom:8px;margin-bottom:12px}.company img{display:block;max-height:18mm;max-width:65mm;object-fit:contain;margin-bottom:4px}.company p{margin:2px 0;font-size:9pt}");
   const main = add(doc.body,"main");
   const print = add(main,"button","Imprimer / Enregistrer en PDF");
   print.type = "button";
@@ -64,21 +72,29 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   add(company,"strong",header.name);
   if(header.identifiers) add(company,"p",header.identifiers);
   if(header.address) add(company,"p",header.address);
-  add(main,"h1","Liste du matériel par bureau");
-  add(main,"p","Périmètre : "+label);
+  add(main,"h1",title);
+  const locationCodes = [...new Set(assets.map(asset => asset.locationCode?.trim()).filter(Boolean))];
+  add(main,"p","Local : " + (header.singleOffice && locationCodes.length === 1 ? locationCodes[0] + " · " : "") + label);
   if(header.filters) add(main,"p",header.filters);
   add(main,"p",assets.length+" fiche(s) · "+new Intl.DateTimeFormat("fr-CD",{dateStyle:"long",timeZone:"Africa/Kinshasa"}).format(new Date()));
   const table = add(main,"table");
   const heads = add(add(table,"thead"),"tr");
-  for (const name of ["N°","Désignation","Compte / catégorie","N° de série","Quantité","État",header.singleOffice ? "Coût d’acquisition" : "Bureau","Affecté à","Acquisition"]) {
-    add(heads,"th",name).scope = "col";
-  }
+  const locationsInRows = !header.singleOffice || locationCodes.length > 1;
+  const currencies = [...new Set(assets.map(asset => asset.currency?.trim() || ""))].sort((a,b) => Number(b === "USD") - Number(a === "USD") || a.localeCompare(b));
+  const names = ["N°", "Désignation de l’article", "Code du matériel", "Quantité", "État",
+    ...(locationsInRows ? ["Local"] : []), "Date d’acquisition",
+    ...currencies.map(currency => currency ? "Valeur (" + currency + ")" : "Valeur (devise non renseignée)"), "Observation"];
+  for (const name of names) add(heads,"th",name).scope = "col";
   const body = add(table,"tbody");
   for (const [index,asset] of assets.entries()) {
     const row = add(body,"tr");
-    for (const value of [index+1,asset.name,asset.category,asset.serialNumber || "–",asset.quantity,statusLabel(asset.status),(header.singleOffice ? acquisitionCostLabel(asset) : asset.location || "–"),asset.assignedTo || "–",asset.acquiredAt?.slice(0,10).split("-").reverse().join("/") || "–"]) {
+    const local = [asset.locationCode?.trim(), asset.location?.trim()].filter(Boolean).join(" · ") || "—";
+    const values = [index+1, asset.name, asset.assetNumber, asset.quantity, physicalConditionLabel(asset.physicalCondition),
+      ...(locationsInRows ? [local] : []), asset.acquiredAt?.slice(0,10).split("-").reverse().join("/") || "—",
+      ...currencies.map(currency => (asset.currency?.trim() || "") === currency ? acquisitionCostLabel(asset) : "—"), asset.notes?.trim() || "—"];
+    for (const [column,value] of values.entries()) {
       const cell = add(row,"td",String(value));
-      if (header.singleOffice && row.children.length === 7) cell.className = "cost";
+      if (names[column] === "Quantité" || names[column].startsWith("Valeur (")) cell.className = "numeric";
     }
   }
   popup.focus();

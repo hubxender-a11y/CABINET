@@ -10,7 +10,7 @@ export function groupAssetOffices(assets: readonly LocatedAsset[]) {
     const key = assetOfficeKey(asset.location);
     const office = offices.get(key);
     if (office) office.count += 1;
-    else offices.set(key, { key, label: key ? asset.location!.trim().replace(/\s+/g, " ") : "Emplacement non renseigné", count: 1 });
+    else offices.set(key, { key, label: key ? asset.location!.trim().replace(/\s+/g, " ") : "Local non renseigné", count: 1 });
   }
   return [...offices.values()].sort((a, b) =>
     Number(!a.key) - Number(!b.key) || a.label.localeCompare(b.label, "fr", { numeric: true }),

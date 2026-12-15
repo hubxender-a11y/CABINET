@@ -20,7 +20,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { printOfficeAssets, officeAssetsForPrint } from "@/lib/fixed-asset-office-print";
+import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel } from "@/lib/fixed-asset-office-print";
 import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
@@ -68,6 +68,8 @@ type FixedAsset = {
   assignedTo: string | null;
   location: string | null;
   notes: string | null;
+  locationCode?: string | null;
+  physicalCondition?: string | null;
   hasPhoto?: boolean;
   accumulatedDepreciation: string;
   netBookValue: string;
@@ -131,6 +133,7 @@ type FixedAssetInventoryItem = {
   currency: string;
   assignedTo: string | null;
   location: string;
+  locationCode?: string | null;
   observation: string;
 };
 type FixedAssetInventory = {
@@ -154,7 +157,7 @@ const physicalConditionOptions: { value: PhysicalCondition; label: string }[] = 
 
 const movementOptions: { value: MovementType; label: string }[] = [
   { value: "ASSIGNMENT", label: "Affectation à un membre" },
-  { value: "TRANSFER", label: "Transfert de bureau" },
+  { value: "TRANSFER", label: "Transfert de local" },
   { value: "MAINTENANCE", label: "Mise en maintenance" },
   { value: "RETURN", label: "Retour en service" },
   { value: "DISPOSAL", label: "Sortie du patrimoine" },
@@ -167,6 +170,11 @@ type PatrimoineTab = "register" | "new" | "reports" | "inventories";
 function subscribeToLocation(onChange: () => void) {
   window.addEventListener("popstate", onChange);
   return () => window.removeEventListener("popstate", onChange);
+}
+
+function requestedInventoryFromLocation() {
+  const requested = new URLSearchParams(window.location.search).get("inventaire") ?? "";
+  return /^[0-9a-f-]{36}$/i.test(requested) ? requested : "";
 }
 
 function requestedPeriodFromLocation() {
@@ -221,6 +229,7 @@ function movementTypeLabel(type: string) {
 
 export default function PatrimoinePage() {
   const today = useKinshasaDate() ?? "";
+  const requestedInventory = useSyncExternalStore(subscribeToLocation, requestedInventoryFromLocation, () => "");
   const requestedPeriod = useSyncExternalStore(subscribeToLocation, requestedPeriodFromLocation, () => "");
   const defaultPeriod = requestedPeriod && /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedPeriod) && requestedPeriod <= today.slice(0, 7)
     ? requestedPeriod
@@ -237,6 +246,9 @@ export default function PatrimoinePage() {
   const [userRole, setUserRole] = useState("");
   const [userId, setUserId] = useState("");
   const [activeTab, setActiveTab] = useState<PatrimoineTab>("register");
+  useEffect(() => {
+    if (requestedInventory) void Promise.resolve().then(() => setActiveTab("inventories"));
+  }, [requestedInventory]);
   const [movementAsset, setMovementAsset] = useState<FixedAsset | null>(null);
   const [editingAsset, setEditingAsset] = useState<FixedAsset | null>(null);
   const [detailsAsset, setDetailsAsset] = useState<FixedAsset | null>(null);
@@ -388,6 +400,8 @@ export default function PatrimoinePage() {
         ...(serialNumber.trim() ? { serialNumber: serialNumber.trim() } : {}),
         ...(assignedTo.trim() ? { assignedTo: assignedTo.trim() } : {}),
         ...(location.trim() ? { location: location.trim() } : {}),
+        ...(String(formData.get("locationCode") ?? "").trim() ? { locationCode: String(formData.get("locationCode")).trim() } : {}),
+        ...(formData.get("physicalCondition") ? { physicalCondition: String(formData.get("physicalCondition")) } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       };
       if (photo instanceof File && photo.size > 0) {
@@ -420,7 +434,7 @@ export default function PatrimoinePage() {
       setAssetCategoryFilter("");
       setAssetStatus("");
       setExpandedAssetId("");
-      setOfficeView({ mode: "office", key: assetOfficeKey(created.location), label: created.location?.trim() || "Emplacement non renseigné" });
+      setOfficeView({ mode: "office", key: assetOfficeKey(created.location), label: created.location?.trim() || "Local non renseigné" });
       setAssignedTo("");
       setLocation("");
       setNotes("");
@@ -446,7 +460,7 @@ export default function PatrimoinePage() {
     const photo = formData.get("photo");
     const removePhoto = formData.get("removePhoto") === "on";
     try {
-      const payload: Record<string, string | number | boolean> = {
+      const payload: Record<string, string | number | boolean | null> = {
         assetNumber: String(formData.get("assetNumber") ?? "").trim(),
         name: String(formData.get("name") ?? "").trim(),
         category: String(formData.get("category") ?? "").trim(),
@@ -459,6 +473,8 @@ export default function PatrimoinePage() {
         currency: String(formData.get("currency") ?? "CDF"),
         assignedTo: String(formData.get("assignedTo") ?? "").trim(),
         location: String(formData.get("location") ?? "").trim(),
+        locationCode: String(formData.get("locationCode") ?? "").trim() || null,
+        physicalCondition: String(formData.get("physicalCondition") ?? "") || null,
         notes: String(formData.get("notes") ?? "").trim(),
         ...(removePhoto ? { removePhoto: true } : {}),
       };
@@ -623,6 +639,7 @@ export default function PatrimoinePage() {
           currency: asset.currency,
           assignedTo: asset.assignedTo,
           location: item.location.trim() || "Local à préciser",
+          locationCode: !item.location.trim() || assetOfficeKey(item.location) === assetOfficeKey(asset.location) ? asset.locationCode : null,
           observation: item.observation.trim(),
         };
       }),
@@ -630,7 +647,7 @@ export default function PatrimoinePage() {
   }
 
   function printAnnualInventory(inventory: FixedAssetInventory) {
-    setSelectedInventory(inventory);
+    if (inventory.id !== "draft") setSelectedInventory(inventory);
     setAnnualPrintInventory(inventory);
     window.requestAnimationFrame(() =>
       window.requestAnimationFrame(() => {
@@ -654,10 +671,10 @@ export default function PatrimoinePage() {
     const draft = makeDraftInventory();
     if (!draft) return;
     if (inventories.some((inventory) => inventory.year === draft.year)) {
-      setInventoryError(`L’inventaire ${draft.year} est déjà clôturé. Consultez sa fiche dans le registre annuel.`);
+      setInventoryError(`L’inventaire ${draft.year} est déjà clôturé. Consultez sa fiche dans Archivage.`);
       return;
     }
-    if (!window.confirm(`Clôturer la fiche d’inventaire des immobilisations ${draft.year} ? Le relevé sera figé et ne pourra pas être remplacé pour cette année.`)) return;
+    if (!window.confirm(`Clôturer la fiche d’inventaire des immobilisations ${draft.year} ? Le relevé sera archivé en lecture seule et ne pourra pas être remplacé pour cette année.`)) return;
 
     setInventorySaving(true);
     try {
@@ -679,7 +696,7 @@ export default function PatrimoinePage() {
       });
       setInventories((current) => [closed, ...current.filter((item) => item.id !== closed.id)].sort((a, b) => b.year - a.year));
       setSelectedInventory(closed);
-      setMessage(`La fiche d’inventaire ${closed.year} est clôturée et enregistrée.`);
+      setMessage(`La fiche d’inventaire ${closed.year} est clôturée et disponible dans Archivage.`);
     } catch (requestError) {
       setInventoryError(requestError instanceof Error ? requestError.message : "Impossible d’enregistrer la clôture annuelle.");
     } finally {
@@ -763,7 +780,7 @@ export default function PatrimoinePage() {
       const saved = [...codes];
       window.localStorage.setItem(hiddenKey, JSON.stringify(saved));
       setHiddenDraftState({key:hiddenKey,codes:saved});
-      setDraftVisibilityMessage(hide ? "Fiche retir\u00e9e de la liste." : "Fiche restaur\u00e9e dans son bureau.");
+      setDraftVisibilityMessage(hide ? "Fiche retir\u00e9e de la liste." : "Fiche restaur\u00e9e dans son local.");
     } catch { setDraftVisibilityMessage("Le navigateur ne permet pas d\u2019enregistrer ce changement."); }
   };
   const knownOffices = new Map(assets.filter(asset => asset.location).map(asset => [intakeOfficeKey(asset.location!), asset.location!]));
@@ -773,13 +790,14 @@ export default function PatrimoinePage() {
   const displayedDrafts = officeView.mode === "office" ? matchingDrafts.filter(draft => assetOfficeKey(draft.location) === officeView.key) : matchingDrafts;
   const assetOffices = groupAssetOffices([...(showLandlord ? [] : visibleAssets), ...matchingDrafts]);
   const completeDraft = (draft: AssetIntakeRow) => { setAssetNumber(draft.code); setName(draft.name); setLocation(draft.office); setCategory(""); setCategoryFamily(""); setCategoryGroup(""); setSerialNumber(""); setAssignedTo(""); setNotes(""); setAcquiredAt(""); setInServiceAt(""); setAcquisitionCost("0"); setResidualValue("0"); setUsefulLifeMonths("60"); setAssetQuantity("1"); setActiveTab("new"); };
-  const filtersForPrint = [assetSearch.trim() && "Recherche : " + assetSearch.trim(), assetCategoryFamily && "Famille : " + (assetCategoryFamily === "legacy" ? "Anciennes catégories" : assetCategoryFamily), assetCategoryFilter && "Catégorie : " + assetCategoryFilter, assetStatus && "État : " + statusLabel(assetStatus)].filter(Boolean).join(" · ");
+  const filtersForPrint = [assetSearch.trim() && "Recherche : " + assetSearch.trim(), assetCategoryFamily && "Famille : " + (assetCategoryFamily === "legacy" ? "Anciennes catégories" : assetCategoryFamily), assetCategoryFilter && "Catégorie : " + assetCategoryFilter, assetStatus && "Statut : " + statusLabel(assetStatus)].filter(Boolean).join(" · ");
   const displayedAssets = showLandlord ? [] : officeView.mode === "office" ? visibleAssets.filter((asset) => assetOfficeKey(asset.location) === officeView.key) : visibleAssets;
   const printAssets = officeAssetsForPrint(displayedAssets, officeView.mode === "office" ? officeView.key : undefined);
   const companyForPrint = companyDisplayName(printCompany);
   const printLogo = printCompany?.logoUrl?.trim() || (printCompany && /transparency/i.test(companyForPrint) ? "/branding/ctrs-logo.jpg" : "");
   const printCurrentList = () => {
-    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les bureaux", printAssets, statusLabel, { name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office" })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
+    if (!today) return;
+    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les locaux", printAssets, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office" })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
   };
   const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
@@ -792,7 +810,8 @@ export default function PatrimoinePage() {
   const effectiveInventoryYear = Number(inventoryYear || effectiveInventoryDate.slice(0, 4));
   const inventoryAlreadyClosed = inventories.some((inventory) => inventory.year === effectiveInventoryYear);
   const eligibleInventoryAssets = assets.filter((asset) => asset.acquiredAt.slice(0, 10) <= effectiveInventoryDate);
-  const closedInventory = selectedInventory ?? inventories[0] ?? null;
+  const archivedSelection = requestedInventory ? inventories.find(inventory => inventory.id === requestedInventory) : null;
+  const closedInventory = selectedInventory ?? archivedSelection ?? (!requestedInventory ? inventories[0] : null);
 
   return (
     <div className="space-y-6">
@@ -928,13 +947,14 @@ export default function PatrimoinePage() {
         </div>
         {inventoryError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{inventoryError}</p>}
         {message && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
+        {!requestedInventory && <>
         <div className="asset-annual-form">
           <label>Exercice<input type="number" min="2000" max="2100" value={inventoryYear || today.slice(0, 4)} onChange={(event) => { setInventoryYear(event.target.value); setInventoryError(""); }} /></label>
           <label>Date du comptage<input type="date" value={effectiveInventoryDate} max={today || undefined} onChange={(event) => { setInventoryDate(event.target.value); setInventoryYear(event.target.value.slice(0, 4)); setInventoryError(""); }} /></label>
-          <label className="asset-annual-site">Site / local inventorié<input maxLength={120} value={inventorySite} onChange={(event) => setInventorySite(event.target.value)} placeholder="Ex. Siège social · bureau comptable" /></label>
+          <label className="asset-annual-site">Site / local inventorié<input maxLength={120} value={inventorySite} onChange={(event) => setInventorySite(event.target.value)} placeholder="Ex. Siège social · local comptabilité" /></label>
           <label className="asset-annual-note">Note de clôture <span>(facultatif)</span><input maxLength={500} value={inventoryNote} onChange={(event) => setInventoryNote(event.target.value)} placeholder="Écarts, biens manquants ou réserves" /></label>
         </div>
-        {inventoryAlreadyClosed && <p className="asset-annual-locked"><Archive className="h-4 w-4" /> La fiche {effectiveInventoryYear} est clôturée et conservée comme archive. Vous pouvez la consulter et l’imprimer ci-dessous.</p>}
+        {inventoryAlreadyClosed && <p className="asset-annual-locked"><Archive className="h-4 w-4" /> L’inventaire {effectiveInventoryYear} est clôturé et conservé en lecture seule dans Archivage.</p>}
         <div className="asset-annual-table-wrap" role="region" aria-label="Tableau du comptage annuel" tabIndex={0}>
           <table className="asset-annual-table"><thead><tr><th>N°</th><th>Désignation / catégorie</th><th>Qté constatée</th><th>État physique</th><th>Localisation</th><th>Observation</th></tr></thead>
             <tbody>{eligibleInventoryAssets.map((asset, index) => {
@@ -942,7 +962,7 @@ export default function PatrimoinePage() {
               return <tr key={asset.id}><td>{index + 1}</td><td><strong>{asset.name}</strong><small>{asset.assetNumber} · {asset.category}</small></td>
                 <td><input aria-label={`Quantité constatée pour ${asset.name}`} type="number" min="1" max="9999" step="1" value={draft.quantity} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "quantity", event.target.value)} /></td>
                 <td><select aria-label={`État physique de ${asset.name}`} value={draft.condition} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "condition", event.target.value)}><option value="">À constater</option>{physicalConditionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></td>
-                <td><input aria-label={`Localisation de ${asset.name}`} maxLength={120} value={draft.location} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "location", event.target.value)} placeholder="Bureau / local" /></td>
+                <td><input aria-label={`Localisation de ${asset.name}`} maxLength={120} value={draft.location} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "location", event.target.value)} placeholder="Nom du local" /></td>
                 <td><input aria-label={`Observation sur ${asset.name}`} maxLength={500} value={draft.observation} disabled={inventoryAlreadyClosed} onChange={(event) => updateInventoryDraftItem(asset.id, "observation", event.target.value)} placeholder="État, numéro de série…" /></td></tr>;
             })}</tbody>
           </table>
@@ -951,11 +971,17 @@ export default function PatrimoinePage() {
         <div className="asset-annual-actions">
           <span>{eligibleInventoryAssets.length} bien(s) à contrôler · la clôture fige les informations et ne peut être faite qu’une fois par exercice.</span>
           <div><button type="button" className="asset-period-secondary" disabled={!eligibleInventoryAssets.length} onClick={previewAnnualInventory}><Printer className="h-4 w-4" /> Aperçu imprimable</button>
-            {canCloseInventory && <button type="button" className="asset-annual-close" disabled={!eligibleInventoryAssets.length || inventoryAlreadyClosed || inventorySaving} onClick={() => void closeAnnualInventory()}>{inventorySaving ? "Clôture…" : "Clôturer l’exercice"}</button>}</div>
+            {canCloseInventory && <button type="button" className="asset-annual-close" disabled={!eligibleInventoryAssets.length || inventoryAlreadyClosed || inventorySaving} onClick={() => void closeAnnualInventory()}>{inventorySaving ? "Clôture…" : "Clôturer et archiver"}</button>}</div>
         </div>
+        </>}
+        {requestedInventory && <a href="/documents" className="asset-period-secondary">← Retour à Archivage</a>}
         <div className="asset-annual-register"><div className="asset-annual-register-heading"><div><p className="asset-page-eyebrow">Archives</p><h3>Inventaires clôturés</h3></div><button type="button" onClick={() => void loadInventories()} disabled={inventoriesLoading} className="asset-period-secondary"><RefreshCw className={`h-4 w-4 ${inventoriesLoading ? "animate-spin" : ""}`} /> Actualiser</button></div>
           {inventoriesLoading ? <p className="asset-period-empty">Chargement des clôtures…</p> : inventories.length ? <div className="asset-annual-record-list">{inventories.map((inventory) => <article key={inventory.id} className={closedInventory?.id === inventory.id ? "is-selected" : ""}><button type="button" onClick={() => setSelectedInventory(inventory)}><strong>Immobilisations · {inventory.year}</strong><span>{formatDate(inventory.inventoryDate)} · {inventory.site}</span><small>{inventory.itemCount} bien(s) · clôturé par {inventory.createdByName}</small></button><button type="button" aria-label={`Imprimer l’inventaire ${inventory.year}`} onClick={() => printAnnualInventory(inventory)} className="asset-annual-icon-button"><Printer className="h-4 w-4" /></button></article>)}</div> : <p className="asset-period-empty">Aucune fiche annuelle clôturée.</p>}
-          {closedInventory && <div className="asset-annual-selected"><div><h4>Fiche {closedInventory.year} · {closedInventory.site}</h4><p>{closedInventory.itemCount} matériel(s) · clôturé le {formatDate(closedInventory.createdAt)} par {closedInventory.createdByName}</p>{closedInventory.note && <p className="asset-annual-selected-note">{closedInventory.note}</p>}</div><button type="button" className="asset-annual-close" onClick={() => printAnnualInventory(closedInventory)}><Printer className="h-4 w-4" /> Imprimer la fiche</button></div>}
+          {requestedInventory && !inventoriesLoading && !closedInventory && <p role="status">Inventaire introuvable dans cette entreprise.</p>}
+          {closedInventory && <div className="asset-annual-selected"><div><h4>Fiche {closedInventory.year} · {closedInventory.site}</h4><p>{closedInventory.itemCount} matériel(s) · clôturé le {formatDate(closedInventory.createdAt)} par {closedInventory.createdByName}</p>{closedInventory.note && <p className="asset-annual-selected-note">{closedInventory.note}</p>}</div><button type="button" className="asset-annual-close" onClick={() => printAnnualInventory(closedInventory)}><Printer className="h-4 w-4" /> Imprimer / Enregistrer en PDF</button></div>}
+          {requestedInventory && closedInventory && <div className="asset-annual-table-wrap" role="region" aria-label="Détail de l’inventaire archivé" tabIndex={0}>
+            <table className="asset-annual-table"><thead><tr><th>Code du matériel</th><th>Désignation de l’article</th><th>Local</th><th>Quantité</th><th>État</th><th>Date d’acquisition</th><th>Valeur</th><th>Observation</th></tr></thead><tbody>{closedInventory.items.map(item => <tr key={item.assetId}><td>{item.assetNumber}</td><td>{item.name}</td><td>{[item.locationCode,item.location].filter(Boolean).join(" · ")}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{item.acquiredAt?.slice(0,10).split("-").reverse().join("/") || "—"}</td><td>{formatAmount(item.value,item.currency)}</td><td>{item.observation || "—"}</td></tr>)}</tbody></table>
+          </div>}
         </div>
       </section>}
 
@@ -1216,7 +1242,7 @@ export default function PatrimoinePage() {
               />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
-              Bureau / emplacement
+              Nom du local
               <input
                 maxLength={160}
                 value={location}
@@ -1224,6 +1250,12 @@ export default function PatrimoinePage() {
                 placeholder="Ex. Bureau comptabilité"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
               />
+            </label>
+            <label className="space-y-2 text-sm font-medium text-slate-700">Code / numéro du local
+              <input name="locationCode" maxLength={40} placeholder="Ex. 11" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
+            </label>
+            <label className="space-y-2 text-sm font-medium text-slate-700">État physique
+              <select name="physicalCondition"  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select>
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700 sm:col-span-2">
               Notes
@@ -1288,7 +1320,7 @@ export default function PatrimoinePage() {
           </label>
           <label className="grid gap-1 text-sm">État du bien
             <select value={assetStatus} onChange={(event) => setAssetStatus(event.target.value)} className="border px-3">
-              <option value="">Tous les états</option>
+              <option value="">Tous les statuts</option>
               {["ACTIVE", "MAINTENANCE", "DISPOSED"].map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}
             </select>
           </label>
@@ -1296,17 +1328,17 @@ export default function PatrimoinePage() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-1 pt-4">
           <div className="flex flex-wrap gap-2" role="group" aria-label="Mode de consultation">
-            <button type="button" aria-pressed={!showLandlord && officeView.mode !== "all"} onClick={() => { setLandlordView(false); setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode !== "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Par bureau</button>
+            <button type="button" aria-pressed={!showLandlord && officeView.mode !== "all"} onClick={() => { setLandlordView(false); setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode !== "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Par local</button>
             <button type="button" aria-pressed={!showLandlord && officeView.mode === "all"} onClick={() => { setLandlordView(false); setOfficeView({ mode: "all" }); setExpandedAssetId(""); setActiveAssetActions(""); setAssetSearch(""); setAssetCategoryFamily(""); setAssetCategoryFilter(""); setAssetStatus(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode === "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Tout le matériel</button>
             {landlord.length > 0 && <button type="button" aria-pressed={showLandlord} onClick={() => { setLandlordView(true); setOfficeView({mode:"offices"}); setAssetSearch(""); setAssetCategoryFamily(""); setAssetCategoryFilter(""); setAssetStatus(""); }} className="min-h-10 rounded-xl border px-3 text-sm font-semibold aria-pressed:border-blue-200 aria-pressed:bg-blue-50 aria-pressed:text-blue-800">Bailleur</button>}
           </div>
-          {!loading && officeView.mode === "offices" && <span className="text-sm text-slate-600" role="status">{assetOffices.filter((office) => office.key).length} bureau(x) · {(showLandlord ? 0 : visibleAssets.length) + matchingDrafts.length} bien(s)</span>}
+          {!loading && officeView.mode === "offices" && <span className="text-sm text-slate-600" role="status">{assetOffices.filter((office) => office.key).length} local/locaux · {(showLandlord ? 0 : visibleAssets.length) + matchingDrafts.length} bien(s)</span>}
           {!showLandlord && officeView.mode !== "office" && <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden="true" />{filtersForPrint ? "Imprimer les résultats" : "Imprimer la liste"}</button>}
         </div>
         {officeView.mode === "office" && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3 py-2">
-          <button type="button" className="min-h-10 rounded-lg px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50" onClick={() => { setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }}>← Retour aux bureaux</button>
+          <button type="button" className="min-h-10 rounded-lg px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50" onClick={() => { setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }}>← Retour aux locaux</button>
           <p className="min-w-0 break-words text-sm text-slate-700" role="status"><strong>{officeView.label}</strong> · {displayedAssets.length + displayedDrafts.length} bien(s)</p>
-          <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50 sm:ml-auto"><Printer className="h-4 w-4" aria-hidden="true" /> Imprimer les fiches officielles</button>
+          <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50 sm:ml-auto"><Printer className="h-4 w-4" aria-hidden="true" /> Imprimer ce local</button>
         </div>}
         {!showLandlord && hiddenDrafts.length > 0 && <div className="mx-4 mt-3 text-sm text-slate-700">
           <button type="button" aria-expanded={showHiddenDrafts} aria-controls="hidden-draft-list" onClick={() => setShowHiddenDrafts(!showHiddenDrafts)} className="rounded-lg px-2 py-2 font-semibold text-slate-700 hover:bg-slate-100">Fiches retir&eacute;es ({hiddenDrafts.length})</button>
@@ -1321,7 +1353,7 @@ export default function PatrimoinePage() {
           </p>
 
         ) : officeView.mode === "offices" && assetOffices.length ? (
-          <ul aria-label="Bureaux et emplacements" className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
+          <ul aria-label="Locaux" className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
             {assetOffices.map((office) => (
               <li key={office.key} className="min-w-0">
                 <button type="button" onClick={() => { setOfficeView({ mode: "office", key: office.key, label: office.label }); setExpandedAssetId(""); }} className="flex min-h-20 w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-blue-300 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700">
@@ -1466,7 +1498,9 @@ export default function PatrimoinePage() {
             <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Catégorisation<input required minLength={2} maxLength={80} name="category" defaultValue={editingAsset.category} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">N° de série<input maxLength={120} name="serialNumber" defaultValue={editingAsset.serialNumber ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Affecté à<input maxLength={160} name="assignedTo" defaultValue={editingAsset.assignedTo ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Lieu<input maxLength={160} name="location" defaultValue={editingAsset.location ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Nom du local<input maxLength={160} name="location" defaultValue={editingAsset.location ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Code / numéro du local<input maxLength={40} name="locationCode" defaultValue={editingAsset.locationCode ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">État physique<select name="physicalCondition" defaultValue={editingAsset.physicalCondition ?? ""} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Date d’acquisition<input required type="date" max={today || undefined} name="acquiredAt" defaultValue={editingAsset.acquiredAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Mise en service<input required type="date" max={today || undefined} name="inServiceAt" defaultValue={editingAsset.inServiceAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Coût d’acquisition<input type="number" min="0" step="0.01" name="acquisitionCost" defaultValue={editingAsset.acquisitionCost} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
@@ -1486,7 +1520,7 @@ export default function PatrimoinePage() {
           <div className="flex items-start justify-between border-b border-slate-100 p-5"><div><p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Fiche du matériel</p><h2 id="asset-details-title" className="mt-1 text-xl font-semibold text-slate-900">{detailsAsset.name}</h2><p className="mt-1 text-sm text-slate-500">{detailsAsset.assetNumber} · {detailsAsset.category}</p></div><button type="button" onClick={() => setDetailsAsset(null)} className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">Fermer</button></div>
           <div className="grid gap-5 p-5 md:grid-cols-[220px_1fr]">
             <div className="flex min-h-44 items-center justify-center overflow-hidden rounded-xl bg-slate-100">{detailPhoto?.assetId === detailsAsset.id ? <Image src={detailPhoto.url} alt={`Photo de ${detailsAsset.name}`} width={640} height={480} unoptimized className="h-full max-h-64 w-full object-cover" /> : <div className="p-6 text-center text-sm text-slate-500"><ImagePlus className="mx-auto mb-2 h-7 w-7 text-slate-400" />{detailsAsset.hasPhoto ? "Chargement de la photo…" : "Aucune photo enregistrée"}</div>}</div>
-            <dl className="grid content-start gap-x-4 gap-y-3 sm:grid-cols-2">{[["État", statusLabel(detailsAsset.status)], ["Quantité restante", `${detailsAsset.quantity} unité(s)`], ["Quantité initiale", `${detailsAsset.originalQuantity} unité(s)`], ["Quantité diminuée", `${Math.max(0, detailsAsset.originalQuantity - detailsAsset.quantity)} unité(s)`], ["N° de série", detailsAsset.serialNumber || "—"], ["Affecté à", detailsAsset.assignedTo || "Non affecté"], ["Lieu", detailsAsset.location || "Non précisé"], ["Acquisition", formatDate(detailsAsset.acquiredAt)], ["Mise en service", formatDate(detailsAsset.inServiceAt)], ["Coût d’acquisition", formatAmount(detailsAsset.acquisitionCost, detailsAsset.currency)], ["Amortissement estimé", formatAmount(detailsAsset.accumulatedDepreciation, detailsAsset.currency)], ["Valeur nette indicative", formatAmount(detailsAsset.netBookValue, detailsAsset.currency)], ["Durée prévue", `${detailsAsset.usefulLifeMonths} mois`]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-sm font-medium text-slate-800">{value}</dd></div>)}</dl>
+            <dl className="grid content-start gap-x-4 gap-y-3 sm:grid-cols-2">{[["Statut", statusLabel(detailsAsset.status)], ["État physique", physicalConditionLabel(detailsAsset.physicalCondition)], ["Code du local", detailsAsset.locationCode || "—"], ["Quantité restante", `${detailsAsset.quantity} unité(s)`], ["Quantité initiale", `${detailsAsset.originalQuantity} unité(s)`], ["Quantité diminuée", `${Math.max(0, detailsAsset.originalQuantity - detailsAsset.quantity)} unité(s)`], ["N° de série", detailsAsset.serialNumber || "—"], ["Affecté à", detailsAsset.assignedTo || "Non affecté"], ["Lieu", detailsAsset.location || "Non précisé"], ["Acquisition", formatDate(detailsAsset.acquiredAt)], ["Mise en service", formatDate(detailsAsset.inServiceAt)], ["Coût d’acquisition", formatAmount(detailsAsset.acquisitionCost, detailsAsset.currency)], ["Amortissement estimé", formatAmount(detailsAsset.accumulatedDepreciation, detailsAsset.currency)], ["Valeur nette indicative", formatAmount(detailsAsset.netBookValue, detailsAsset.currency)], ["Durée prévue", `${detailsAsset.usefulLifeMonths} mois`]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-sm font-medium text-slate-800">{value}</dd></div>)}</dl>
           </div>
           {detailsAsset.notes && <div className="border-t border-slate-100 px-5 py-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Notes</h3><p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{detailsAsset.notes}</p></div>}
           {detailsAsset.movements.length > 0 && <div className="border-t border-slate-100 px-5 py-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Derniers mouvements</h3><ul className="mt-2 space-y-2">{detailsAsset.movements.slice(0, 5).map((movement) => <li key={movement.id} className="flex justify-between gap-3 text-xs text-slate-600"><span>{movementTypeLabel(movement.movementType)}{movement.quantityDelta ? ` · ${movement.quantityDelta > 0 ? "+" : ""}${movement.quantityDelta} unité(s)` : ""}{movement.description ? ` · ${movement.description}` : ""}</span><span>{formatDate(movement.movementDate)}</span></li>)}</ul></div>}
@@ -1610,10 +1644,10 @@ export default function PatrimoinePage() {
           for (const item of siteItems) totals.set(item.currency, (totals.get(item.currency) ?? 0) + Number(item.value));
           return <section className="asset-annual-print-page" key={site}>
             <DocumentLetterhead />
-            <div className="asset-annual-print-title"><p>INVENTAIRE PHYSIQUE · IMMOBILISATIONS</p><h1>Fiche d’inventaire pour les Immobilisations {annualPrintInventory.year}</h1><div><span><strong>Site :</strong> {site}</span><span><strong>Date du comptage :</strong> {formatDate(annualPrintInventory.inventoryDate)}</span></div></div>
+            <div className="asset-annual-print-title"><h1>Inventaire des immobilisations au 31 décembre {annualPrintInventory.year}</h1><div><span><strong>Local :</strong> {[...new Set(siteItems.map(item => item.locationCode).filter(Boolean))].length === 1 ? [...new Set(siteItems.map(item => item.locationCode).filter(Boolean))][0] + " · " : ""}{site}</span><span><strong>Date du comptage :</strong> {formatDate(annualPrintInventory.inventoryDate)}</span></div></div>
             {annualPrintInventory.note && <p className="asset-annual-print-note"><strong>Note de clôture :</strong> {annualPrintInventory.note}</p>}
-            <table className="asset-annual-print-table"><thead><tr><th>N°</th><th>Désignation et caractéristiques</th><th>Quantité</th><th>N° inventaire</th><th>Année acquisition</th><th>État</th><th>Valeur d’acquisition</th><th>Observation</th></tr></thead><tbody>
-              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong><small>{item.category}{item.serialNumber ? ` · Série ${item.serialNumber}` : ""}{item.assignedTo ? ` · Affecté à ${item.assignedTo}` : ""}</small></td><td>{item.quantity}</td><td>{item.assetNumber}</td><td>{item.acquisitionYear}</td><td>{item.conditionLabel}</td><td>{formatAmount(item.value, item.currency)}</td><td>{item.observation || "—"}</td></tr>)}
+            <table className="asset-annual-print-table"><thead><tr><th>N°</th><th>Désignation de l’article</th><th>Code du matériel</th><th>Quantité</th><th>État</th><th>Date d’acquisition</th>{[...totals.keys()].map(code => <th key={code}>Valeur ({code})</th>)}<th>Observation</th></tr></thead><tbody>
+              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td>{item.assetNumber}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{item.acquiredAt ? item.acquiredAt.slice(0,10).split("-").reverse().join("/") : "—"}</td>{[...totals.keys()].map(code => <td key={code}>{code === item.currency ? new Intl.NumberFormat("fr-CD", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(item.value)) : "—"}</td>)}<td>{item.observation || "—"}</td></tr>)}
             </tbody></table>
             <div className="asset-annual-print-summary"><p>{siteItems.length} référence(s) inventoriée(s) · quantités constatées : {siteItems.reduce((sum, item) => sum + item.quantity, 0)}</p>{[...totals].map(([code, value]) => <strong key={code}>Valeur d’acquisition : {formatAmount(value, code)}</strong>)}</div>
             <p className="asset-annual-print-legend"><strong>État physique :</strong> TB Très bon · B Bon · MR Mauvais, à réparer · MD Mauvais, à déclasser</p>

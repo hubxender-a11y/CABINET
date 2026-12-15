@@ -9,6 +9,7 @@ import {
   type FormEvent,
 } from "react";
 import Image from "next/image";
+import { InventoryArchiveList } from "@/components/inventory-archive-list";
 import {
   Archive,
   Download,
@@ -602,6 +603,8 @@ export default function DocumentsPage() {
           )}
         </div>
       </header>
+
+      <InventoryArchiveList />
 
       {message && (
         <p
