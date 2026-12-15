@@ -734,7 +734,7 @@ export default function PatrimoinePage() {
   const companyForPrint = companyDisplayName(printCompany);
   const printLogo = printCompany?.logoUrl?.trim() || (printCompany && /transparency/i.test(companyForPrint) ? "/branding/ctrs-logo.jpg" : "");
   const printCurrentList = () => {
-    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les bureaux", printAssets, statusLabel, { name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
+    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les bureaux", printAssets, statusLabel, { name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office" })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
   };
   const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
