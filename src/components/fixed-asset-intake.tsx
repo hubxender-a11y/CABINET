@@ -67,7 +67,7 @@ async function readOriginal(blob:Blob):Promise<AssetIntakeRow[]> {
     const target=refs.get(ref)??"";
     const path=target.startsWith("/")?target.slice(1):"xl/"+target;
     if(!/^xl\/worksheets\/sheet\d+\.xml$/.test(path)) continue;
-    const office=(sheet.getAttribute("name")??"").trim();
+    let office=(sheet.getAttribute("name")??"").trim();
     if(!office||office.length>160) continue;
     const xml=xmlDoc(await worksheet(blob,path));
     let columns: {name:number;code:number;note:number}|null=null;
@@ -80,6 +80,11 @@ async function readOriginal(blob:Blob):Promise<AssetIntakeRow[]> {
         c[col.charCodeAt(0)-65]=(cell.getAttribute("t")==="s"?shared[Number(value)]??"":cell.getAttribute("t")==="inlineStr"?Array.from(cell.getElementsByTagNameNS("*","t")).map(t=>t.textContent??"").join(""):value).trim();
       }
       if(!columns) {
+        const place=c.find(v=>/^LOCAL(?:s*(?:NOM|N°|d+))?s*:/i.test(v??""));
+        if(place){
+          const exact=place.replace(/^LOCAL(?:s*(?:NOM|N°|d+))?s*:s*(?:d+s+)?/i,"").trim();
+          if(exact && exact.length<=160)office=exact;
+        }
         const name=c.findIndex(v=>normalize(v??"").startsWith("DESCRIPTION"));
         const code=c.findIndex(v=>normalize(v??"")==="CODEDUBIEN");
         const note=c.findIndex(v=>normalize(v??"").startsWith("OBSERVATION"));
@@ -105,8 +110,8 @@ export default function AssetIntake({assets,onComplete}:{assets:Array<{assetNumb
     let active=true;
     async function load(){
       try{
-        const docs=await apiRequest<Array<{id:string;originalName:string}>>("/archives?q="+encodeURIComponent(originalFile));
-        const doc=docs.find(d=>d.originalName===originalFile);
+        const searches=await Promise.all([originalFile,"FICHE DES IMMO","Cabinet Transparency mat bureau"].map(q=>apiRequest<Array<{id:string;originalName:string;title:string}>>("/archives?q="+encodeURIComponent(q))));
+        const doc=searches.flat().find(d=>normalize(d.originalName)===normalize(originalFile)) ?? searches.flat().find(d=>/\.xlsx$/i.test(d.originalName)&&(/FICHEDESIMMO/.test(normalize(d.originalName))||normalize(d.title)==="CABINETTRANSPARENCYMATBUREAU"));
         if(!doc) return;
         const content=await apiRequestBlob("/archives/"+encodeURIComponent(doc.id)+"/content");
         const data=await readOriginal(content);
