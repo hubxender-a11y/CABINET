@@ -50,8 +50,15 @@ export class CreateFixedAssetDto {
   @MaxLength(120)
   serialNumber?: string;
 
+  @IsOptional()
   @IsDateString()
-  acquiredAt: string;
+  acquiredAt?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1000)
+  @Max(9999)
+  acquisitionYear?: number;
 
   @IsDateString()
   inServiceAt: string;
@@ -139,6 +146,12 @@ export class UpdateFixedAssetDto {
   @IsOptional()
   @IsDateString()
   acquiredAt?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1000)
+  @Max(9999)
+  acquisitionYear?: number;
 
   @IsOptional()
   @IsDateString()

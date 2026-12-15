@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { parseCalendarDate } from '../calendar-date';
+import { acquisitionConfirmedBy, resolveAssetAcquisition } from './acquisition-year';
 import { PrismaService } from '../database/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -72,10 +73,11 @@ export class FixedAssetsService {
       );
     }
 
-    const assets = await this.prisma.fixedAsset.findMany({
+    const candidates = await this.prisma.fixedAsset.findMany({
       where: { companyId, acquiredAt: { lte: endOfInventoryDate } },
       orderBy: [{ location: 'asc' }, { category: 'asc' }, { name: 'asc' }],
     });
+    const assets = candidates.filter(asset => acquisitionConfirmedBy(asset, endOfInventoryDate));
     if (!assets.length) {
       throw new BadRequestException(
         'Aucune immobilisation enregistrée à cette date. Ajoutez les biens au registre avant la clôture.',
@@ -105,7 +107,7 @@ export class FixedAssetsService {
         category: asset.category,
         serialNumber: asset.serialNumber,
         quantity: item.quantity,
-        acquiredAt: asset.acquiredAt.toISOString(),
+        acquiredAt: asset.acquisitionYearOnly ? null : asset.acquiredAt.toISOString(),
         acquisitionYear: asset.acquiredAt.getUTCFullYear(),
         condition: item.condition,
         conditionLabel: conditionLabels[item.condition],
@@ -199,7 +201,7 @@ export class FixedAssetsService {
       orderBy: [{ assetNumber: 'asc' }],
     });
 
-    const rows = assets.map((asset) => {
+    const rows = assets.filter(asset => acquisitionConfirmedBy(asset, end) || (asset.acquisitionYearOnly && asset.movements.some(movement => movement.movementType !== 'ACQUISITION'))).map((asset) => {
       let status = 'ACTIVE';
       let assignedTo: string | null = null;
       let location: string | null = null;
@@ -243,6 +245,7 @@ export class FixedAssetsService {
         category: asset.category,
         serialNumber: asset.serialNumber,
         acquiredAt: asset.acquiredAt,
+        acquisitionYearOnly: asset.acquisitionYearOnly,
         inServiceAt: asset.inServiceAt,
         usefulLifeMonths: asset.usefulLifeMonths,
         originalQuantity: asset.originalQuantity,
@@ -261,7 +264,7 @@ export class FixedAssetsService {
 
     const movements = rows.flatMap((asset) =>
       asset.movements
-        .filter((movement) => movement.movementDate >= start && movement.movementDate <= end)
+        .filter((movement) => !(asset.acquisitionYearOnly && movement.movementType === 'ACQUISITION') && movement.movementDate >= start && movement.movementDate <= end)
         .map((movement) => ({
           id: movement.id,
           assetNumber: asset.assetNumber,
@@ -331,7 +334,7 @@ export class FixedAssetsService {
       where: { companyId },
       select: {
         id: true, companyId: true, assetNumber: true, name: true, category: true,
-        serialNumber: true, acquiredAt: true, inServiceAt: true, acquisitionCost: true,
+        serialNumber: true, acquiredAt: true, acquisitionYearOnly: true, inServiceAt: true, acquisitionCost: true,
         residualValue: true, usefulLifeMonths: true, originalQuantity: true, quantity: true,
         currency: true, status: true, assignedTo: true, location: true, locationCode: true, physicalCondition: true, notes: true,
         photoSize: true, createdAt: true, updatedAt: true,
@@ -375,7 +378,7 @@ export class FixedAssetsService {
   async create(dto: CreateFixedAssetDto, companyId: string, userId: string) {
     const acquisitionCost = new Prisma.Decimal(dto.acquisitionCost);
     const residualValue = new Prisma.Decimal(dto.residualValue);
-    const acquiredAt = new Date(dto.acquiredAt);
+    const { acquiredAt, acquisitionYearOnly } = resolveAssetAcquisition(dto);
     const inServiceAt = new Date(dto.inServiceAt);
     if (!dto.assetNumber.trim() || !dto.name.trim() || !dto.category.trim()) {
       throw new BadRequestException(
@@ -425,6 +428,7 @@ export class FixedAssetsService {
             category: dto.category.trim(),
             serialNumber: dto.serialNumber?.trim() || null,
             acquiredAt,
+            acquisitionYearOnly,
             inServiceAt,
             acquisitionCost,
             residualValue,
@@ -492,11 +496,11 @@ export class FixedAssetsService {
     const name = dto.name?.trim() ?? asset.name;
     const category = dto.category?.trim() ?? asset.category;
     if (!assetNumber || !name || !category) throw new BadRequestException('Le numéro, la désignation et la catégorie sont requis.');
-    const acquiredAt = dto.acquiredAt ? new Date(dto.acquiredAt) : asset.acquiredAt;
+    const { acquiredAt, acquisitionYearOnly, changed: acquisitionChanged } = resolveAssetAcquisition(dto, asset);
     const inServiceAt = dto.inServiceAt ? new Date(dto.inServiceAt) : asset.inServiceAt;
     if (acquiredAt.getTime() > Date.now() || inServiceAt.getTime() > Date.now()) throw new BadRequestException('Les dates du bien ne peuvent pas être dans le futur.');
     if (inServiceAt < acquiredAt) throw new BadRequestException('La mise en service ne peut pas précéder l’acquisition.');
-    if (dto.acquiredAt && asset.movements.some((movement) => movement.movementType !== 'ACQUISITION')) {
+    if (acquisitionChanged && asset.movements.some((movement) => movement.movementType !== 'ACQUISITION')) {
       throw new ConflictException('La date d’acquisition ne peut plus être modifiée après l’enregistrement de mouvements. Corrigez la fiche en conservant cet historique.');
     }
     const acquisitionCost = dto.acquisitionCost ? new Prisma.Decimal(dto.acquisitionCost) : asset.acquisitionCost;
@@ -519,7 +523,7 @@ export class FixedAssetsService {
           data: {
             assetNumber, name, category,
             serialNumber: dto.serialNumber === undefined ? asset.serialNumber : dto.serialNumber?.trim() || null,
-            acquiredAt, inServiceAt, acquisitionCost, residualValue,
+            acquiredAt, acquisitionYearOnly, inServiceAt, acquisitionCost, residualValue,
             usefulLifeMonths: dto.usefulLifeMonths ?? asset.usefulLifeMonths,
             currency: dto.currency ?? asset.currency,
             assignedTo: dto.assignedTo === undefined ? asset.assignedTo : dto.assignedTo?.trim() || null,
@@ -531,7 +535,7 @@ export class FixedAssetsService {
           },
           select: { id: true, assetNumber: true, name: true, category: true, photoSize: true },
         });
-        if (dto.acquiredAt) await transaction.fixedAssetMovement.updateMany({ where: { companyId, assetId: asset.id, movementType: 'ACQUISITION' }, data: { movementDate: acquiredAt } });
+        if (acquisitionChanged) await transaction.fixedAssetMovement.updateMany({ where: { companyId, assetId: asset.id, movementType: 'ACQUISITION' }, data: { movementDate: acquiredAt } });
         await transaction.auditLog.create({
           data: {
             companyId, userId, action: 'FIXED_ASSET_UPDATED',

@@ -352,6 +352,7 @@ model FixedAsset {
   category         String
   serialNumber     String?
   acquiredAt       DateTime
+  acquisitionYearOnly Boolean?
   inServiceAt      DateTime
   acquisitionCost  Decimal              @db.Decimal(18, 2)
   residualValue    Decimal              @default(0) @db.Decimal(18, 2)
