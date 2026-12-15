@@ -28,6 +28,15 @@ export function officeAssetsForPrint<T extends OfficePrintAsset>(assets: readonl
     .sort((a,b) => a.assetNumber.localeCompare(b.assetNumber, "fr", { numeric: true }));
 }
 
+export function inventorySheetTitle(year: string | number) {
+  return "Fiche d’inventaire pour IMMO " + year;
+}
+
+export function inventoryAcquisitionYear(date?: string | null, fallback?: number) {
+  const year = date?.match(/^([0-9]{4})(?:-|$)/)?.[1];
+  return year || (fallback && /^[0-9]{4}$/.test(String(fallback)) ? String(fallback) : "—");
+}
+
 export function inventoryLocalNumber(rows: readonly { locationCode?: string | null }[]) {
   const valid = [...new Set(rows.map(row => row.locationCode?.trim() ?? "").filter(code => /^[0-9]+$/.test(code)))];
   return valid.length === 1 ? valid[0] : valid.length ? "Plusieurs numéros" : "Non renseigné";
@@ -55,7 +64,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   popup.opener = null;
   const doc = popup.document;
   doc.documentElement.lang = "fr";
-  const title = "Inventaire des immobilisations au 31 décembre " + header.year;
+  const title = inventorySheetTitle(header.year);
   doc.title = title;
   function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, value?: string) {
     const element = doc.createElement(tag);
@@ -101,8 +110,8 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   const widths = locationsInRows ? [4, 23, 10, 6, 10, 14, 11, 10, 12] : [4, 30, 11, 7, 11, 12, 11, 14];
   for (const width of widths) add(group,"col").style.width = width + "%";
   const heads = add(add(table,"thead"),"tr");
-  const names = ["N°", "Désignation de l’article", "Code du matériel", "Quantité", "État",
-    ...(locationsInRows ? ["Local"] : []), "Date d’acquisition",
+  const names = ["N°", "Désignation de l’article", "Code du bien", "Quantité", "État",
+    ...(locationsInRows ? ["Local"] : []), "Année d’acquisition",
     "Valeur (USD)", "Observation"];
   for (const name of names) add(heads,"th",name).scope = "col";
   const body = add(table,"tbody");
@@ -110,7 +119,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     const row = add(body,"tr");
     const local = [asset.locationCode?.trim(), asset.location?.trim()].filter(Boolean).join(" · ") || "—";
     const values = [index+1, asset.name, asset.assetNumber, asset.quantity, physicalConditionLabel(asset.physicalCondition),
-      ...(locationsInRows ? [local] : []), asset.acquiredAt?.slice(0,10).split("-").reverse().join("/") || "—",
+      ...(locationsInRows ? [local] : []), inventoryAcquisitionYear(asset.acquiredAt),
       acquisitionCostLabel(asset), shortInventoryObservation(asset.notes)];
     for (const [column,value] of values.entries()) {
       const cell = add(row,"td",String(value));

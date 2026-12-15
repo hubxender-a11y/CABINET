@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Archive } from "lucide-react";
 import { apiRequest } from "@/lib/api";
+import { inventorySheetTitle } from "@/lib/fixed-asset-office-print";
 
 type ArchivedInventory = { id: string; year: number; site: string; itemCount: number };
 type ArchiveState = { status: "loading" } | { status: "error" } | { status: "ready"; items: ArchivedInventory[] };
@@ -29,7 +30,7 @@ export function InventoryArchiveList() {
         state.items.length === 0 ? <p>Aucun inventaire du patrimoine n’a encore été clôturé.</p> :
         <ul className="divide-y divide-slate-100">{state.items.map(item => <li key={item.id}>
           <Link prefetch={false} href={"/patrimoine?inventaire=" + encodeURIComponent(item.id)} className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-3 text-blue-800 hover:bg-blue-50">
-            <span><strong>Inventaire des immobilisations au 31 décembre {item.year}</strong><small className="block text-slate-600">{item.site} · {item.itemCount} bien(s)</small></span><span>Consulter</span>
+            <span><strong>{inventorySheetTitle(item.year)}</strong><small className="block text-slate-600">{item.site} · {item.itemCount} bien(s)</small></span><span>Consulter</span>
           </Link>
         </li>)}</ul>}
     </div>}

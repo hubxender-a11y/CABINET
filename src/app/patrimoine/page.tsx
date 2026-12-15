@@ -20,7 +20,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber } from "@/lib/fixed-asset-office-print";
+import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventorySheetTitle, inventoryAcquisitionYear } from "@/lib/fixed-asset-office-print";
 import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
@@ -979,7 +979,7 @@ export default function PatrimoinePage() {
           {requestedInventory && !inventoriesLoading && !closedInventory && <p role="status">Inventaire introuvable dans cette entreprise.</p>}
           {closedInventory && <div className="asset-annual-selected"><div><h4>Fiche {closedInventory.year} · {closedInventory.site}</h4><p>{closedInventory.itemCount} matériel(s) · clôturé le {formatDate(closedInventory.createdAt)} par {closedInventory.createdByName}</p>{closedInventory.note && <p className="asset-annual-selected-note">{closedInventory.note}</p>}</div><button type="button" className="asset-annual-close" onClick={() => printAnnualInventory(closedInventory)}><Printer className="h-4 w-4" /> Imprimer / Enregistrer en PDF</button></div>}
           {requestedInventory && closedInventory && <div className="asset-annual-table-wrap" role="region" aria-label="Détail de l’inventaire archivé" tabIndex={0}>
-            <table className="asset-annual-table"><thead><tr><th>Code du matériel</th><th>Désignation de l’article</th><th>Local</th><th>Quantité</th><th>État</th><th>Date d’acquisition</th><th>Valeur (USD)</th><th>Observation</th></tr></thead><tbody>{closedInventory.items.map(item => <tr key={item.assetId}><td>{item.assetNumber}</td><td>{item.name}</td><td>{[item.locationCode,item.location].filter(Boolean).join(" · ")}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{item.acquiredAt?.slice(0,10).split("-").reverse().join("/") || "—"}</td><td>{inventoryUsdValue(item.value,item.currency)}</td><td>{item.observation || ""}</td></tr>)}</tbody></table>
+            <table className="asset-annual-table"><thead><tr><th>Code du bien</th><th>Désignation de l’article</th><th>Local</th><th>Quantité</th><th>État</th><th>Année d’acquisition</th><th>Valeur (USD)</th><th>Observation</th></tr></thead><tbody>{closedInventory.items.map(item => <tr key={item.assetId}><td>{item.assetNumber}</td><td>{item.name}</td><td>{[item.locationCode,item.location].filter(Boolean).join(" · ")}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{inventoryAcquisitionYear(item.acquiredAt,item.acquisitionYear)}</td><td>{inventoryUsdValue(item.value,item.currency)}</td><td>{item.observation || ""}</td></tr>)}</tbody></table>
           </div>}
         </div>
       </section>}
@@ -1636,10 +1636,10 @@ export default function PatrimoinePage() {
           const totalUsd = usdItems.reduce((sum, item) => sum + Number(item.value), 0);
           return <section className="asset-annual-print-page" key={site}>
             <DocumentLetterhead />
-            <div className="asset-annual-print-title"><h1>Inventaire des immobilisations au 31 décembre {annualPrintInventory.year}</h1><div><span><strong>Local :</strong> {inventoryLocalNumber(siteItems)}</span><span><strong>Nom du local :</strong> {site}</span></div></div>
+            <div className="asset-annual-print-title"><h1>{inventorySheetTitle(annualPrintInventory.year)}</h1><div><span><strong>Local :</strong> {inventoryLocalNumber(siteItems)}</span><span><strong>Nom du local :</strong> {site}</span></div></div>
             {annualPrintInventory.note && <p className="asset-annual-print-note"><strong>Note de clôture :</strong> {annualPrintInventory.note}</p>}
-            <table className="asset-annual-print-table"><colgroup>{[4,30,11,7,11,12,11,14].map((width,index) => <col key={index} style={{width: width + "%"}} />)}</colgroup><thead><tr><th>N°</th><th>Désignation de l’article</th><th>Code du matériel</th><th>Quantité</th><th>État</th><th>Date d’acquisition</th><th>Valeur (USD)</th><th>Observation</th></tr></thead><tbody>
-              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td>{item.assetNumber}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{item.acquiredAt ? item.acquiredAt.slice(0,10).split("-").reverse().join("/") : "—"}</td><td>{inventoryUsdValue(item.value,item.currency)}</td><td className="asset-annual-print-observation">{shortInventoryObservation(item.observation)}</td></tr>)}
+            <table className="asset-annual-print-table"><colgroup>{[4,30,11,7,11,12,11,14].map((width,index) => <col key={index} style={{width: width + "%"}} />)}</colgroup><thead><tr><th>N°</th><th>Désignation de l’article</th><th>Code du bien</th><th>Quantité</th><th>État</th><th>Année d’acquisition</th><th>Valeur (USD)</th><th>Observation</th></tr></thead><tbody>
+              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td>{item.assetNumber}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{inventoryAcquisitionYear(item.acquiredAt,item.acquisitionYear)}</td><td>{inventoryUsdValue(item.value,item.currency)}</td><td className="asset-annual-print-observation">{shortInventoryObservation(item.observation)}</td></tr>)}
             </tbody></table>
             <div className="asset-annual-print-summary"><p>{siteItems.length} référence(s) inventoriée(s) · quantités constatées : {siteItems.reduce((sum, item) => sum + item.quantity, 0)}</p>{usdItems.length > 0 && <strong>Valeur (USD) : {inventoryUsdValue(totalUsd,"USD")}</strong>}</div>
             {siteItems.some(item => item.currency !== "USD") && <p className="asset-annual-print-legend">Les anciennes valeurs dans une autre devise ne sont pas reprises dans les montants USD.</p>}
