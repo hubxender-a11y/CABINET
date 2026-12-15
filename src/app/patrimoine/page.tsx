@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import Image from "next/image";
-import AssetIntake from "@/components/fixed-asset-intake";
+import { useAssetIntake, type AssetIntakeRow, officeKey as intakeOfficeKey } from "@/components/fixed-asset-intake";
 import {
   Archive,
   BadgeCheck,
@@ -728,9 +728,19 @@ export default function PatrimoinePage() {
     [asset.assetNumber, asset.name, asset.category, asset.serialNumber, asset.assignedTo, asset.location]
       .join(" ").toLocaleLowerCase("fr").includes(search),
   );
-  const assetOffices = groupAssetOffices(visibleAssets);
+  const [landlordView, setLandlordView] = useState(false);
+  const intakeCompany = printCompany?.id && /^cabinet transparency$/i.test(companyDisplayName(printCompany).trim()) && ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) ? printCompany.id : "";
+  const {pending, landlord, error: intakeError} = useAssetIntake(intakeCompany, assets);
+  const showLandlord = landlordView && landlord.length > 0;
+  const knownOffices = new Map(assets.filter(asset => asset.location).map(asset => [intakeOfficeKey(asset.location!), asset.location!]));
+  const matchingDrafts = (assetStatus || assetCategoryFamily || assetCategoryFilter ? [] : showLandlord ? landlord : pending)
+    .map(draft => ({...draft, location: knownOffices.get(intakeOfficeKey(draft.office)) ?? draft.office}))
+    .filter(draft => [draft.name, draft.code, draft.location].join(" ").toLocaleLowerCase("fr").includes(search));
+  const displayedDrafts = officeView.mode === "office" ? matchingDrafts.filter(draft => assetOfficeKey(draft.location) === officeView.key) : matchingDrafts;
+  const assetOffices = groupAssetOffices([...(showLandlord ? [] : visibleAssets), ...matchingDrafts]);
+  const completeDraft = (draft: AssetIntakeRow) => { setAssetNumber(draft.code); setName(draft.name); setLocation(draft.office); setCategory(""); setCategoryFamily(""); setCategoryGroup(""); setSerialNumber(""); setAssignedTo(""); setNotes(""); setAcquiredAt(""); setInServiceAt(""); setAcquisitionCost("0"); setResidualValue("0"); setUsefulLifeMonths("60"); setAssetQuantity("1"); setActiveTab("new"); };
   const filtersForPrint = [assetSearch.trim() && "Recherche : " + assetSearch.trim(), assetCategoryFamily && "Famille : " + (assetCategoryFamily === "legacy" ? "Anciennes catégories" : assetCategoryFamily), assetCategoryFilter && "Catégorie : " + assetCategoryFilter, assetStatus && "État : " + statusLabel(assetStatus)].filter(Boolean).join(" · ");
-  const displayedAssets = officeView.mode === "office" ? visibleAssets.filter((asset) => assetOfficeKey(asset.location) === officeView.key) : visibleAssets;
+  const displayedAssets = showLandlord ? [] : officeView.mode === "office" ? visibleAssets.filter((asset) => assetOfficeKey(asset.location) === officeView.key) : visibleAssets;
   const printAssets = officeAssetsForPrint(displayedAssets, officeView.mode === "office" ? officeView.key : undefined);
   const companyForPrint = companyDisplayName(printCompany);
   const printLogo = printCompany?.logoUrl?.trim() || (printCompany && /transparency/i.test(companyForPrint) ? "/branding/ctrs-logo.jpg" : "");
@@ -1213,7 +1223,6 @@ export default function PatrimoinePage() {
         )}
 
       {activeTab === "register" && <section id="asset-panel-register" role="tabpanel" aria-labelledby="asset-tab-register" className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        {printCompany?.id && /^cabinet transparency$/i.test(companyDisplayName(printCompany).trim()) && ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) && <AssetIntake key={printCompany.id} assets={assets} onComplete={(draft) => { setAssetNumber(draft.code); setName(draft.name); setLocation(draft.office); setCategory(""); setCategoryFamily(""); setCategoryGroup(""); setSerialNumber(""); setAssignedTo(""); setNotes(""); setAcquiredAt(""); setInServiceAt(""); setAcquisitionCost("0"); setResidualValue("0"); setUsefulLifeMonths("60"); setAssetQuantity("1"); setActiveTab("new"); }} />}
         <div className="flex items-center justify-between border-b border-slate-100 p-4">
           <div>
             <h2 className="font-semibold text-slate-900">
@@ -1253,18 +1262,20 @@ export default function PatrimoinePage() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-1 pt-4">
           <div className="flex flex-wrap gap-2" role="group" aria-label="Mode de consultation">
-            <button type="button" aria-pressed={officeView.mode !== "all"} onClick={() => { setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode !== "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Par bureau</button>
-            <button type="button" aria-pressed={officeView.mode === "all"} onClick={() => { setOfficeView({ mode: "all" }); setExpandedAssetId(""); setActiveAssetActions(""); setAssetSearch(""); setAssetCategoryFamily(""); setAssetCategoryFilter(""); setAssetStatus(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode === "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Tout le matériel</button>
+            <button type="button" aria-pressed={!showLandlord && officeView.mode !== "all"} onClick={() => { setLandlordView(false); setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode !== "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Par bureau</button>
+            <button type="button" aria-pressed={!showLandlord && officeView.mode === "all"} onClick={() => { setLandlordView(false); setOfficeView({ mode: "all" }); setExpandedAssetId(""); setActiveAssetActions(""); setAssetSearch(""); setAssetCategoryFamily(""); setAssetCategoryFilter(""); setAssetStatus(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode === "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Tout le matériel</button>
+            {landlord.length > 0 && <button type="button" aria-pressed={showLandlord} onClick={() => { setLandlordView(true); setOfficeView({mode:"offices"}); setAssetSearch(""); setAssetCategoryFamily(""); setAssetCategoryFilter(""); setAssetStatus(""); }} className="min-h-10 rounded-xl border px-3 text-sm font-semibold aria-pressed:border-blue-200 aria-pressed:bg-blue-50 aria-pressed:text-blue-800">Bailleur</button>}
           </div>
-          {!loading && officeView.mode === "offices" && <span className="text-sm text-slate-600" role="status">{assetOffices.filter((office) => office.key).length} bureau(x) · {visibleAssets.length} bien(s)</span>}
-          {officeView.mode !== "office" && <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden="true" />{filtersForPrint ? "Imprimer les résultats" : "Imprimer la liste"}</button>}
+          {!loading && officeView.mode === "offices" && <span className="text-sm text-slate-600" role="status">{assetOffices.filter((office) => office.key).length} bureau(x) · {(showLandlord ? 0 : visibleAssets.length) + matchingDrafts.length} bien(s)</span>}
+          {!showLandlord && officeView.mode !== "office" && <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden="true" />{filtersForPrint ? "Imprimer les résultats" : "Imprimer la liste"}</button>}
         </div>
         {officeView.mode === "office" && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3 py-2">
           <button type="button" className="min-h-10 rounded-lg px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50" onClick={() => { setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }}>← Retour aux bureaux</button>
-          <p className="min-w-0 break-words text-sm text-slate-700" role="status"><strong>{officeView.label}</strong> · {displayedAssets.length} bien(s)</p>
-          <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50 sm:ml-auto"><Printer className="h-4 w-4" aria-hidden="true" /> Imprimer ce bureau</button>
+          <p className="min-w-0 break-words text-sm text-slate-700" role="status"><strong>{officeView.label}</strong> · {displayedAssets.length + displayedDrafts.length} bien(s)</p>
+          <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50 sm:ml-auto"><Printer className="h-4 w-4" aria-hidden="true" /> Imprimer les fiches officielles</button>
         </div>}
-        {agingAssets.length > 0 && <p role="status" className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">À surveiller : {agingAssets.length} bien(s) ont consommé au moins 80 % de leur durée prévue. Planifiez un entretien ou un remplacement.</p>}
+        {intakeError && <p role="status" className="mx-4 mt-3 text-sm text-amber-800">Le relev&eacute; du cabinet n&apos;a pas pu &ecirc;tre charg&eacute;.</p>}
+        {!showLandlord && agingAssets.length > 0 && <p role="status" className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">À surveiller : {agingAssets.length} bien(s) ont consommé au moins 80 % de leur durée prévue. Planifiez un entretien ou un remplacement.</p>}
         {loading ? (
           <p className="p-8 text-center text-sm text-slate-500">
             Chargement du patrimoine…
@@ -1282,8 +1293,14 @@ export default function PatrimoinePage() {
               </li>
             ))}
           </ul>
-        ) : displayedAssets.length ? (
+        ) : displayedAssets.length || displayedDrafts.length ? (
           <ul aria-label="Biens patrimoniaux" className="grid items-start gap-3 px-3 py-3 sm:grid-cols-2 sm:px-4 xl:grid-cols-3">
+            {displayedDrafts.map(draft => <li key={draft.code} className="min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-3 shadow-sm">
+              <div className="flex min-h-[4.5rem] items-start justify-between gap-2">
+                <div className="min-w-0"><strong className="block break-words text-sm text-slate-900">{draft.name}</strong><span className="block text-xs text-slate-600">N&deg; {draft.code}</span>{officeView.mode === "all" && <span className="block text-xs text-slate-600">{draft.location}</span>}</div>
+                {draft.owner === "CABINET" && <button type="button" onClick={() => completeDraft({...draft, office:draft.location})} className="shrink-0 rounded-lg bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700">&Agrave; compl&eacute;ter</button>}
+              </div>
+            </li>)}
             {displayedAssets.map((asset) => (
               <li key={asset.id} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:border-blue-300">
 

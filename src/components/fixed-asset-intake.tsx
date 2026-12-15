@@ -5,7 +5,7 @@ import { apiRequest, apiRequestBlob } from "@/lib/api";
 export type AssetIntakeRow={code:string; name:string; office:string; owner:"CABINET"|"BAILLEUR";sourceCode?:string};
 
 const normalize=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9]/g,"").toUpperCase();
-const officeKey=(s:string)=>["BUREAUINFORMATIQUE","BUREAUINFORMATIQUEIT"].includes(normalize(s))?"BUREAUIT":normalize(s);
+export const officeKey=(s:string)=>["BUREAUINFORMATIQUE","BUREAUINFORMATIQUEIT"].includes(normalize(s))?"BUREAUIT":normalize(s).replace(/^BUREAUASSISTANTS$/,"BUREAUASSISTANT").replace(/^COUOIRAG$/,"COULOIRAG").replace(/^SALLEDEREUNION$/,"SALLEDESREUNIONS");
 async function worksheet(blob:Blob, entryName="xl/worksheets/sheet1.xml") {
   if(blob.size>300000) throw new Error("Le relevé dépasse la taille attendue.");
   const b=await blob.arrayBuffer(), v=new DataView(b);
@@ -103,10 +103,10 @@ async function readOriginal(blob:Blob):Promise<AssetIntakeRow[]> {
   return out;
 }
 
-export default function AssetIntake({assets,onComplete}:{assets:Array<{assetNumber:string;name:string;location:string|null}>;onComplete:(row:AssetIntakeRow)=>void}){
-  const [rows,setRows]=useState<AssetIntakeRow[]>([]);
-  const [error,setError]=useState("");
+export function useAssetIntake(companyId:string, assets:Array<{assetNumber:string;name:string;location:string|null}>){
+  const [data,setData]=useState<{companyId:string;rows:AssetIntakeRow[];error?:boolean}|null>(null);
   useEffect(()=>{
+    if(!companyId)return;
     let active=true;
     async function load(){
       try{
@@ -115,30 +115,17 @@ export default function AssetIntake({assets,onComplete}:{assets:Array<{assetNumb
         if(!doc) return;
         const content=await apiRequestBlob("/archives/"+encodeURIComponent(doc.id)+"/content");
         const data=await readOriginal(content);
-        if(active)setRows(data);
-      }catch{if(active)setError("Le relevé des biens à compléter n’a pas pu être chargé.");}
+        if(active)setData({companyId,rows:data});
+      }catch{if(active)setData({companyId,rows:[],error:true});}
     }
     void load();
     return ()=>{active=false;};
-  },[]);
-  if(!rows.length)return error?<p className="px-4 py-2 text-sm text-amber-800">{error}</p>:null;
+  },[companyId]);
+  const current=companyId&&data?.companyId===companyId?data:null;
+  const rows=current?.rows??[];
   const serials=new Set(assets.map(x=>normalize(x.assetNumber)));
   const names=new Set(assets.map(x=>officeKey(x.location??"")+":"+normalize(x.name)));
   const pending=rows.filter(x=>x.owner==="CABINET"&&!serials.has(normalize(x.code))&&(!x.sourceCode||!serials.has(normalize(x.sourceCode)))&&!["BUREAUIT","CUISINE"].includes(officeKey(x.office))&&!names.has(officeKey(x.office)+":"+normalize(x.name)));
   const landlord=rows.filter(x=>x.owner==="BAILLEUR");
-  const groups=(list:AssetIntakeRow[])=>[...new Set(list.map(x=>x.office))].sort().map(place=>({
-    place,items:list.filter(x=>x.office===place)
-  }));
-  return <div className="grid gap-3 p-4">
-    <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-      <h3 className="font-semibold text-slate-900">Matériel à compléter ({pending.length})</h3>
-      <p className="mb-3 text-sm text-slate-600">Nom, bureau et numéro d’inventaire. Pas de montant ni d’amortissement tant que la fiche n’est pas complétée.</p>
-      {groups(pending).map(({place,items})=><details className="border-t border-slate-200 py-2" key={place}><summary className="cursor-pointer font-medium">{place} ({items.length})</summary>
-        <ul className="divide-y divide-slate-200 pt-2">{items.map(x=><li key={x.code} className="flex flex-wrap items-center justify-between gap-2 py-2"><div>{x.name}<span className="block text-xs text-slate-500">{x.code}</span></div><button type="button" onClick={()=>onComplete(x)} className="rounded-md border border-slate-300 bg-white px-3 py-1 text-sm">Compléter</button></li>)}</ul>
-      </details>)}
-    </section>
-    <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer font-semibold">Suivi bailleur ({landlord.length})</summary><p className="my-2 text-sm text-slate-600">Bien séparé du patrimoine du cabinet.</p>
-      {groups(landlord).map(({place,items})=><div key={place} className="border-t border-slate-200 py-2"><strong>{place}</strong><ul className="mt-1 space-y-1 text-sm">{items.map(x=><li key={x.code}>{x.name} <span className="text-slate-500">· {x.code}</span></li>)}</ul></div>)}
-    </details>
-  </div>;
+  return {pending,landlord,error:!!current?.error};
 }
