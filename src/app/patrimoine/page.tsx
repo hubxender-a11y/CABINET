@@ -19,6 +19,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
+import { printOfficeAssets, officeAssetsForPrint } from "@/lib/fixed-asset-office-print";
 import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
@@ -725,6 +726,7 @@ export default function PatrimoinePage() {
       .join(" ").toLocaleLowerCase("fr").includes(search),
   );
   const assetOffices = groupAssetOffices(visibleAssets);
+  const printAssets = officeView.mode === "office" ? officeAssetsForPrint(assets, officeView.key) : [];
   const displayedAssets = officeView.mode === "office" ? visibleAssets.filter((asset) => assetOfficeKey(asset.location) === officeView.key) : visibleAssets;
   const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
@@ -1249,6 +1251,7 @@ export default function PatrimoinePage() {
         {officeView.mode === "office" && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3 py-2">
           <button type="button" className="min-h-10 rounded-lg px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50" onClick={() => { setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }}>← Retour aux bureaux</button>
           <p className="min-w-0 break-words text-sm text-slate-700" role="status"><strong>{officeView.label}</strong> · {displayedAssets.length} bien(s)</p>
+          <button type="button" disabled={loading || !printAssets.length} onClick={() => { if (!printOfficeAssets(officeView.label, printAssets, statusLabel)) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression."); }} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50 sm:ml-auto"><Printer className="h-4 w-4" aria-hidden="true" /> Imprimer ce bureau</button>
         </div>}
         {agingAssets.length > 0 && <p role="status" className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">À surveiller : {agingAssets.length} bien(s) ont consommé au moins 80 % de leur durée prévue. Planifiez un entretien ou un remplacement.</p>}
         {loading ? (
