@@ -235,6 +235,7 @@ export default function PatrimoinePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [userRole, setUserRole] = useState("");
+  const [userId, setUserId] = useState("");
   const [activeTab, setActiveTab] = useState<PatrimoineTab>("register");
   const [movementAsset, setMovementAsset] = useState<FixedAsset | null>(null);
   const [editingAsset, setEditingAsset] = useState<FixedAsset | null>(null);
@@ -340,8 +341,8 @@ export default function PatrimoinePage() {
   }, [reportPeriod]);
 
   useEffect(() => {
-    void apiRequest<{ role: string }>("/auth/me")
-      .then((user) => setUserRole(user.role))
+    void apiRequest<{ role: string; id: string }>("/auth/me")
+      .then((user) => { setUserRole(user.role); setUserId(user.id ?? ""); })
       .catch((requestError: unknown) => {
         setError(
           requestError instanceof Error
@@ -732,8 +733,41 @@ export default function PatrimoinePage() {
   const intakeCompany = printCompany?.id && /^cabinet transparency$/i.test(companyDisplayName(printCompany).trim()) && ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) ? printCompany.id : "";
   const {pending, landlord, error: intakeError} = useAssetIntake(intakeCompany, assets);
   const showLandlord = landlordView && landlord.length > 0;
+  const hiddenKey = intakeCompany && userId ? "patrimoine:releve:masques:v1:" + JSON.stringify([intakeCompany,userId]) : "";
+  const [hiddenDraftState, setHiddenDraftState] = useState<{key:string; codes:string[]}>({key:"",codes:[]});
+  const [showHiddenDrafts, setShowHiddenDrafts] = useState(false);
+  const [draftVisibilityMessage, setDraftVisibilityMessage] = useState("");
+  useEffect(() => {
+    setShowHiddenDrafts(false);
+    setDraftVisibilityMessage("");
+    if(!hiddenKey) return;
+    const read = () => {
+      try {
+        const value: unknown = JSON.parse(window.localStorage.getItem(hiddenKey) ?? "[]");
+        setHiddenDraftState({key:hiddenKey,codes:Array.isArray(value) ? value.filter((code): code is string => typeof code === "string") : []});
+      } catch { setHiddenDraftState({key:hiddenKey,codes:[]}); }
+    };
+    const sync = (event: StorageEvent) => { if(event.key === hiddenKey || event.key === null) read(); };
+    read();
+    window.addEventListener("storage",sync);
+    return () => window.removeEventListener("storage",sync);
+  },[hiddenKey]);
+  const hiddenCodes = new Set(hiddenKey && hiddenDraftState.key === hiddenKey ? hiddenDraftState.codes : []);
+  const hiddenDrafts = pending.filter(draft => hiddenCodes.has(draft.code));
+  const changeDraftVisibility = (draft: AssetIntakeRow, hide: boolean) => {
+    if(!hiddenKey || draft.owner !== "CABINET" || !pending.some(row=>row.code===draft.code)) return;
+    try {
+      const value: unknown = JSON.parse(window.localStorage.getItem(hiddenKey) ?? "[]");
+      const codes = new Set<string>(Array.isArray(value) ? value.filter((code): code is string => typeof code === "string") : []);
+      if(hide) codes.add(draft.code); else codes.delete(draft.code);
+      const saved = [...codes];
+      window.localStorage.setItem(hiddenKey, JSON.stringify(saved));
+      setHiddenDraftState({key:hiddenKey,codes:saved});
+      setDraftVisibilityMessage(hide ? "Fiche retir\u00e9e de la liste." : "Fiche restaur\u00e9e dans son bureau.");
+    } catch { setDraftVisibilityMessage("Le navigateur ne permet pas d\u2019enregistrer ce changement."); }
+  };
   const knownOffices = new Map(assets.filter(asset => asset.location).map(asset => [intakeOfficeKey(asset.location!), asset.location!]));
-  const matchingDrafts = (assetStatus || assetCategoryFamily || assetCategoryFilter ? [] : showLandlord ? landlord : pending)
+  const matchingDrafts = (assetStatus || assetCategoryFamily || assetCategoryFilter ? [] : showLandlord ? landlord : pending.filter(draft=>!hiddenCodes.has(draft.code)))
     .map(draft => ({...draft, location: knownOffices.get(intakeOfficeKey(draft.office)) ?? draft.office}))
     .filter(draft => [draft.name, draft.code, draft.location].join(" ").toLocaleLowerCase("fr").includes(search));
   const displayedDrafts = officeView.mode === "office" ? matchingDrafts.filter(draft => assetOfficeKey(draft.location) === officeView.key) : matchingDrafts;
@@ -1274,6 +1308,11 @@ export default function PatrimoinePage() {
           <p className="min-w-0 break-words text-sm text-slate-700" role="status"><strong>{officeView.label}</strong> · {displayedAssets.length + displayedDrafts.length} bien(s)</p>
           <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50 sm:ml-auto"><Printer className="h-4 w-4" aria-hidden="true" /> Imprimer les fiches officielles</button>
         </div>}
+        {!showLandlord && hiddenDrafts.length > 0 && <div className="mx-4 mt-3 text-sm text-slate-700">
+          <button type="button" aria-expanded={showHiddenDrafts} aria-controls="hidden-draft-list" onClick={() => setShowHiddenDrafts(!showHiddenDrafts)} className="rounded-lg px-2 py-2 font-semibold text-slate-700 hover:bg-slate-100">Fiches retir&eacute;es ({hiddenDrafts.length})</button>
+          {showHiddenDrafts && <ul id="hidden-draft-list" className="divide-y rounded-xl border border-slate-200 bg-white">{hiddenDrafts.map(draft=><li key={draft.code} className="flex flex-wrap items-center justify-between gap-2 p-3"><span>{draft.name} <small className="block text-slate-600">{draft.office}</small></span><button type="button" onClick={() => changeDraftVisibility(draft,false)} aria-label={"Restaurer "+draft.name} className="min-h-10 rounded-lg px-3 font-semibold text-blue-800 hover:bg-blue-50">Restaurer</button></li>)}</ul>}
+        </div>}
+        {!!draftVisibilityMessage && <p role="status" className="mx-4 mt-2 text-xs text-slate-700">{draftVisibilityMessage}</p>}
         {intakeError && <p role="status" className="mx-4 mt-3 text-sm text-amber-800">Le relev&eacute; du cabinet n&apos;a pas pu &ecirc;tre charg&eacute;.</p>}
         {!showLandlord && agingAssets.length > 0 && <p role="status" className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">À surveiller : {agingAssets.length} bien(s) ont consommé au moins 80 % de leur durée prévue. Planifiez un entretien ou un remplacement.</p>}
         {loading ? (
@@ -1298,7 +1337,7 @@ export default function PatrimoinePage() {
             {displayedDrafts.map(draft => <li key={draft.code} className="min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-3 shadow-sm">
               <div className="flex min-h-[4.5rem] items-start justify-between gap-2">
                 <div className="min-w-0"><strong className="block break-words text-sm text-slate-900">{draft.name}</strong><span className="block text-xs text-slate-600">N&deg; {draft.code}</span>{officeView.mode === "all" && <span className="block text-xs text-slate-600">{draft.location}</span>}</div>
-                {draft.owner === "CABINET" && <button type="button" onClick={() => completeDraft({...draft, office:draft.location})} className="shrink-0 rounded-lg bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700">&Agrave; compl&eacute;ter</button>}
+                {draft.owner === "CABINET" && <div className="flex shrink-0 flex-wrap items-center justify-end gap-1"><button type="button" onClick={() => completeDraft({...draft, office:draft.location})} className="shrink-0 rounded-lg bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700">&Agrave; compl&eacute;ter</button>{hiddenKey && <button type="button" onClick={() => changeDraftVisibility(draft,true)} aria-label={"Retirer de la liste : "+draft.name} title="Retirer de la liste" className="min-h-9 rounded-lg px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700">Retirer</button>}</div>}
               </div>
             </li>)}
             {displayedAssets.map((asset) => (
