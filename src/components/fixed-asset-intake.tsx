@@ -2,11 +2,11 @@
 import { useEffect, useState } from "react";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 
-export type AssetIntakeRow={code:string; name:string; office:string; owner:"CABINET"|"BAILLEUR"};
-const archiveFile="CTRS_Patrimoine_Saisie_Simple_2026.xlsx";
+export type AssetIntakeRow={code:string; name:string; office:string; owner:"CABINET"|"BAILLEUR";sourceCode?:string};
+
 const normalize=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9]/g,"").toUpperCase();
 const officeKey=(s:string)=>["BUREAUINFORMATIQUE","BUREAUINFORMATIQUEIT"].includes(normalize(s))?"BUREAUIT":normalize(s);
-async function worksheet(blob:Blob) {
+async function worksheet(blob:Blob, entryName="xl/worksheets/sheet1.xml") {
   if(blob.size>300000) throw new Error("Le relevé dépasse la taille attendue.");
   const b=await blob.arrayBuffer(), v=new DataView(b);
   let end=b.byteLength-22;
@@ -14,12 +14,12 @@ async function worksheet(blob:Blob) {
   if(end<0) throw new Error("Classeur invalide.");
   const total=v.getUint16(end+10,true);
   let p=v.getUint32(end+16,true);
-  for(let i=0;i<Math.min(total,30);i++){
+  for(let i=0;i<Math.min(total,300);i++){
     if(p+46>b.byteLength || v.getUint32(p,true)!==0x02014b50) break;
     const sl=v.getUint32(p+20,true), ul=v.getUint32(p+24,true), len=v.getUint16(p+28,true);
     const q=v.getUint32(p+42,true), kind=v.getUint16(p+10,true);
     const n=new TextDecoder().decode(b.slice(p+46,p+46+len));
-    if(n==="xl/worksheets/sheet1.xml") {
+    if(n===entryName) {
       if(ul>180000 || sl>180000 || q+30>b.byteLength || v.getUint32(q,true)!==0x04034b50) break;
       const off=q+30+v.getUint16(q+26,true)+v.getUint16(q+28,true);
       if(off+sl>b.byteLength) break;
@@ -43,20 +43,61 @@ async function worksheet(blob:Blob) {
   }
   throw new Error("Feuille privée introuvable.");
 }
-function readRows(xml:string):AssetIntakeRow[] {
-  if(/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error("Feuille non valide.");
-  const tree=new DOMParser().parseFromString(xml,"application/xml");
-  const all=Array.from(tree.getElementsByTagName("row"));
-  if(all.length<2 || all.length>301) throw new Error("Relevé incomplet.");
-  const seen=new Set<string>();
-  return all.slice(1).flatMap(row=>{
-    const [code,name,office,owner]=Array.from(row.getElementsByTagName("c")).map(c=>c.textContent?.trim()??"");
-    if(!/^CTRS-(INV|BAIL)-2026-\d{3,4}$/.test(code??"") || !name || name.length>180 || !office || office.length>160 ||
-      (owner!=="CABINET" && owner!=="BAILLEUR") || seen.has(code)) return [];
-    seen.add(code);
-    return [{code,name,office,owner}];
-  });
+const originalFile="FICHE DES IMMO (4) (1) (1).xlsx";
+const xmlDoc=(s:string)=>{
+  if(/<!DOCTYPE|<!ENTITY/i.test(s)) throw new Error("Feuille non valide.");
+  const result=new DOMParser().parseFromString(s,"application/xml");
+  if(result.getElementsByTagName("parsererror").length) throw new Error("Feuille illisible.");
+  return result;
+};
+async function readOriginal(blob:Blob):Promise<AssetIntakeRow[]> {
+  const wb=xmlDoc(await worksheet(blob,"xl/workbook.xml"));
+  const rel=xmlDoc(await worksheet(blob,"xl/_rels/workbook.xml.rels"));
+  const refs=new Map(Array.from(rel.getElementsByTagNameNS("*","Relationship")).map(x=>[x.getAttribute("Id"),x.getAttribute("Target")]));
+  let shared:string[]=[];
+  try{
+    const table=xmlDoc(await worksheet(blob,"xl/sharedStrings.xml"));
+    shared=Array.from(table.getElementsByTagNameNS("*","si")).map(s=>Array.from(s.getElementsByTagNameNS("*","t")).map(t=>t.textContent??"").join(""));
+  }catch{}
+  const out:AssetIntakeRow[]=[];
+  const sheets=Array.from(wb.getElementsByTagNameNS("*","sheet")).slice(0,25);
+  for(const [idx,sheet] of sheets.entries()) {
+    if(sheet.getAttribute("state")==="hidden"||sheet.getAttribute("state")==="veryHidden") continue;
+    const ref=sheet.getAttribute("r:id")||sheet.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id");
+    const target=refs.get(ref)??"";
+    const path=target.startsWith("/")?target.slice(1):"xl/"+target;
+    if(!/^xl\/worksheets\/sheet\d+\.xml$/.test(path)) continue;
+    const office=(sheet.getAttribute("name")??"").trim();
+    if(!office||office.length>160) continue;
+    const xml=xmlDoc(await worksheet(blob,path));
+    let columns: {name:number;code:number;note:number}|null=null;
+    for(const row of Array.from(xml.getElementsByTagNameNS("*","row")).slice(0,400)) {
+      const c:string[]=[];
+      for(const cell of Array.from(row.getElementsByTagNameNS("*","c"))) {
+        const col=cell.getAttribute("r")?.match(/^([A-Z])\d+$/)?.[1];
+        if(!col)continue;
+        const value=cell.getElementsByTagNameNS("*","v")[0]?.textContent??"";
+        c[col.charCodeAt(0)-65]=(cell.getAttribute("t")==="s"?shared[Number(value)]??"":cell.getAttribute("t")==="inlineStr"?Array.from(cell.getElementsByTagNameNS("*","t")).map(t=>t.textContent??"").join(""):value).trim();
+      }
+      if(!columns) {
+        const name=c.findIndex(v=>normalize(v??"").startsWith("DESCRIPTION"));
+        const code=c.findIndex(v=>normalize(v??"")==="CODEDUBIEN");
+        const note=c.findIndex(v=>normalize(v??"").startsWith("OBSERVATION"));
+        if(name>=0 && code>=0 && note>=0) columns={name,code,note};
+        continue;
+      }
+      const name=c[columns.name]??"", sourceCode=c[columns.code]??"";
+      if(!name||name.length>180||(!/^\d+[.)]?$/.test(c[0]??"")&&!/^CTRS/i.test(sourceCode)))continue;
+      const owner=/\bbailleur\b/i.test(c[columns.note]??"")?"BAILLEUR":"CABINET";
+      const physicalRow=Number(row.getAttribute("r"));
+      if(!Number.isInteger(physicalRow)||physicalRow<1||physicalRow>999) continue;
+      out.push({code:(owner==="CABINET"?"CTRS-INV-2026-":"CTRS-BAIL-2026-")+String(idx+1).padStart(2,"0")+"-"+String(physicalRow).padStart(3,"0"),name,office,owner,sourceCode});
+    }
+  }
+  if(!out.length || out.length>300) throw new Error("Aucune liste de matériel reconnue.");
+  return out;
 }
+
 export default function AssetIntake({assets,onComplete}:{assets:Array<{assetNumber:string;name:string;location:string|null}>;onComplete:(row:AssetIntakeRow)=>void}){
   const [rows,setRows]=useState<AssetIntakeRow[]>([]);
   const [error,setError]=useState("");
@@ -64,11 +105,11 @@ export default function AssetIntake({assets,onComplete}:{assets:Array<{assetNumb
     let active=true;
     async function load(){
       try{
-        const docs=await apiRequest<Array<{id:string;originalName:string}>>("/archives?category=INTERNAL&q="+encodeURIComponent(archiveFile));
-        const doc=docs.find(d=>d.originalName===archiveFile);
-        if(!doc)return;
+        const docs=await apiRequest<Array<{id:string;originalName:string}>>("/archives?q="+encodeURIComponent(originalFile));
+        const doc=docs.find(d=>d.originalName===originalFile);
+        if(!doc) return;
         const content=await apiRequestBlob("/archives/"+encodeURIComponent(doc.id)+"/content");
-        const data=readRows(await worksheet(content));
+        const data=await readOriginal(content);
         if(active)setRows(data);
       }catch{if(active)setError("Le relevé des biens à compléter n’a pas pu être chargé.");}
     }
@@ -78,7 +119,7 @@ export default function AssetIntake({assets,onComplete}:{assets:Array<{assetNumb
   if(!rows.length)return error?<p className="px-4 py-2 text-sm text-amber-800">{error}</p>:null;
   const serials=new Set(assets.map(x=>normalize(x.assetNumber)));
   const names=new Set(assets.map(x=>officeKey(x.location??"")+":"+normalize(x.name)));
-  const pending=rows.filter(x=>x.owner==="CABINET"&&!serials.has(normalize(x.code))&&!names.has(officeKey(x.office)+":"+normalize(x.name)));
+  const pending=rows.filter(x=>x.owner==="CABINET"&&!serials.has(normalize(x.code))&&(!x.sourceCode||!serials.has(normalize(x.sourceCode)))&&!["BUREAUIT","CUISINE"].includes(officeKey(x.office))&&!names.has(officeKey(x.office)+":"+normalize(x.name)));
   const landlord=rows.filter(x=>x.owner==="BAILLEUR");
   const groups=(list:AssetIntakeRow[])=>[...new Set(list.map(x=>x.office))].sort().map(place=>({
     place,items:list.filter(x=>x.office===place)
