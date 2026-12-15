@@ -28,6 +28,11 @@ export function officeAssetsForPrint<T extends OfficePrintAsset>(assets: readonl
     .sort((a,b) => a.assetNumber.localeCompare(b.assetNumber, "fr", { numeric: true }));
 }
 
+export function inventoryLocalNumber(rows: readonly { locationCode?: string | null }[]) {
+  const valid = [...new Set(rows.map(row => row.locationCode?.trim() ?? "").filter(code => /^[0-9]+$/.test(code)))];
+  return valid.length === 1 ? valid[0] : valid.length ? "Plusieurs numéros" : "Non renseigné";
+}
+
 export function shortInventoryObservation(value?: string | null) {
   const line = value?.trim().replace(/\s+/g, " ") ?? "";
   return line.length > 120 ? line.slice(0, 119).trimEnd() + "…" : line;
@@ -58,7 +63,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     parent.append(element);
     return element;
   }
-  add(doc.head, "style", "@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:24px auto;padding:0 16px;max-width:1150px;font:11pt system-ui,sans-serif;color:#172321}h1{font-size:19pt;margin:.25em 0}p{margin:.4em 0 1em}table{border-collapse:collapse;width:100%;font-size:10pt}th,td{border:1px solid #bac4c7;text-align:left;padding:6px;overflow-wrap:anywhere}th{background:#eef2f3}.numeric{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}button{font:inherit;padding:8px 14px;margin-bottom:16px;cursor:pointer}@media print{body{margin:0;padding:0;max-width:none}button{display:none}h1{break-after:avoid}}.company{border-bottom:2px solid #003367;padding-bottom:8px;margin-bottom:12px}.company img{display:block;max-height:18mm;max-width:65mm;object-fit:contain;margin-bottom:4px}.company p{margin:2px 0;font-size:9pt}");
+  add(doc.head, "style", "@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:24px auto;padding:0 16px;max-width:1150px;font:11pt system-ui,sans-serif;color:#172321}h1{font-size:19pt;margin:.25em 0}p{margin:.4em 0 1em}table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:9pt}th,td{border:1px solid #bac4c7;text-align:left;padding:5px;vertical-align:top;overflow-wrap:anywhere}th{background:#eef2f3}.numeric{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}button{font:inherit;padding:8px 14px;margin-bottom:16px;cursor:pointer}@media print{body{margin:0;padding:0;max-width:none}button{display:none}h1{break-after:avoid}}.company{border-bottom:2px solid #003367;padding-bottom:8px;margin-bottom:12px}.company img{display:block;max-height:18mm;max-width:65mm;object-fit:contain;margin-bottom:4px}.company p{margin:2px 0;font-size:9pt}.local-meta{margin:0 0 9px}.local-meta p{margin:2px 0}.local-meta strong{font-weight:700}");
   const main = add(doc.body,"main");
   const print = add(main,"button","Imprimer / Enregistrer en PDF");
   print.type = "button";
@@ -81,11 +86,21 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   if(header.address) add(company,"p",header.address);
   add(main,"h1",title);
   const locationCodes = [...new Set(assets.map(asset => asset.locationCode?.trim()).filter(Boolean))];
-  add(main,"p","Local : " + (header.singleOffice && locationCodes.length === 1 ? locationCodes[0] + " · " : "") + label);
+  const localMeta = add(main, "div");
+  localMeta.className = "local-meta";
+  if (header.singleOffice) {
+    add(localMeta, "p", "Local : " + inventoryLocalNumber(assets));
+    add(localMeta, "p", "Nom du local : " + label);
+  } else {
+    add(localMeta, "p", label);
+  }
   if(header.filters) add(main,"p",header.filters);
   const table = add(main,"table");
-  const heads = add(add(table,"thead"),"tr");
   const locationsInRows = !header.singleOffice || locationCodes.length > 1;
+  const group = add(table,"colgroup");
+  const widths = locationsInRows ? [4, 23, 10, 6, 10, 14, 11, 10, 12] : [4, 30, 11, 7, 11, 12, 11, 14];
+  for (const width of widths) add(group,"col").style.width = width + "%";
+  const heads = add(add(table,"thead"),"tr");
   const names = ["N°", "Désignation de l’article", "Code du matériel", "Quantité", "État",
     ...(locationsInRows ? ["Local"] : []), "Date d’acquisition",
     "Valeur (USD)", "Observation"];

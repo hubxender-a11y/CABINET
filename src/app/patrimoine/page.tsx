@@ -20,7 +20,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation } from "@/lib/fixed-asset-office-print";
+import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber } from "@/lib/fixed-asset-office-print";
 import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
@@ -1243,8 +1243,8 @@ export default function PatrimoinePage() {
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
               />
             </label>
-            <label className="space-y-2 text-sm font-medium text-slate-700">Code / numéro du local
-              <input name="locationCode" maxLength={40} placeholder="Ex. 11" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
+            <label className="space-y-2 text-sm font-medium text-slate-700">Numéro du local
+              <input name="locationCode" inputMode="numeric" pattern="[0-9]+" maxLength={40} placeholder="Ex. 11" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">État physique
               <select name="physicalCondition"  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select>
@@ -1491,7 +1491,7 @@ export default function PatrimoinePage() {
             <label className="grid gap-1 text-sm font-medium text-slate-700">N° de série<input maxLength={120} name="serialNumber" defaultValue={editingAsset.serialNumber ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Affecté à<input maxLength={160} name="assignedTo" defaultValue={editingAsset.assignedTo ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Nom du local<input maxLength={160} name="location" defaultValue={editingAsset.location ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Code / numéro du local<input maxLength={40} name="locationCode" defaultValue={editingAsset.locationCode ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Numéro du local<input maxLength={40} name="locationCode" inputMode="numeric" pattern="[0-9]+" defaultValue={editingAsset.locationCode ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">État physique<select name="physicalCondition" defaultValue={editingAsset.physicalCondition ?? ""} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Date d’acquisition<input required type="date" max={today || undefined} name="acquiredAt" defaultValue={editingAsset.acquiredAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Mise en service<input required type="date" max={today || undefined} name="inServiceAt" defaultValue={editingAsset.inServiceAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
@@ -1636,9 +1636,9 @@ export default function PatrimoinePage() {
           const totalUsd = usdItems.reduce((sum, item) => sum + Number(item.value), 0);
           return <section className="asset-annual-print-page" key={site}>
             <DocumentLetterhead />
-            <div className="asset-annual-print-title"><h1>Inventaire des immobilisations au 31 décembre {annualPrintInventory.year}</h1><div><span><strong>Local :</strong> {[...new Set(siteItems.map(item => item.locationCode).filter(Boolean))].length === 1 ? [...new Set(siteItems.map(item => item.locationCode).filter(Boolean))][0] + " · " : ""}{site}</span></div></div>
+            <div className="asset-annual-print-title"><h1>Inventaire des immobilisations au 31 décembre {annualPrintInventory.year}</h1><div><span><strong>Local :</strong> {inventoryLocalNumber(siteItems)}</span><span><strong>Nom du local :</strong> {site}</span></div></div>
             {annualPrintInventory.note && <p className="asset-annual-print-note"><strong>Note de clôture :</strong> {annualPrintInventory.note}</p>}
-            <table className="asset-annual-print-table"><thead><tr><th>N°</th><th>Désignation de l’article</th><th>Code du matériel</th><th>Quantité</th><th>État</th><th>Date d’acquisition</th><th>Valeur (USD)</th><th>Observation</th></tr></thead><tbody>
+            <table className="asset-annual-print-table"><colgroup>{[4,30,11,7,11,12,11,14].map((width,index) => <col key={index} style={{width: width + "%"}} />)}</colgroup><thead><tr><th>N°</th><th>Désignation de l’article</th><th>Code du matériel</th><th>Quantité</th><th>État</th><th>Date d’acquisition</th><th>Valeur (USD)</th><th>Observation</th></tr></thead><tbody>
               {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td>{item.assetNumber}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td>{item.acquiredAt ? item.acquiredAt.slice(0,10).split("-").reverse().join("/") : "—"}</td><td>{inventoryUsdValue(item.value,item.currency)}</td><td className="asset-annual-print-observation">{shortInventoryObservation(item.observation)}</td></tr>)}
             </tbody></table>
             <div className="asset-annual-print-summary"><p>{siteItems.length} référence(s) inventoriée(s) · quantités constatées : {siteItems.reduce((sum, item) => sum + item.quantity, 0)}</p>{usdItems.length > 0 && <strong>Valeur (USD) : {inventoryUsdValue(totalUsd,"USD")}</strong>}</div>

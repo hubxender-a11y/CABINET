@@ -3725,9 +3725,9 @@ summary:focus-visible {
   body.print-asset-annual-inventory-mode .asset-annual-print-title { padding: 2mm 0 4mm; border-bottom: 1px solid #1c4e7a; }
   body.print-asset-annual-inventory-mode .asset-annual-print-title > p { color: #b77900; font-size: 7pt; font-weight: 700; letter-spacing: .12em; }
   body.print-asset-annual-inventory-mode .asset-annual-print-title h1 { margin: 1mm 0 3mm; color: #0a4577; font-size: 16pt; font-weight: 750; }
-  body.print-asset-annual-inventory-mode .asset-annual-print-title > div { display: flex; gap: 18mm; font-size: 8pt; }
+  body.print-asset-annual-inventory-mode .asset-annual-print-title > div { display: grid; gap: 1mm; font-size: 9pt; }
   body.print-asset-annual-inventory-mode .asset-annual-print-note { padding: 3mm 0; font-size: 8pt; }
-  body.print-asset-annual-inventory-mode .asset-annual-print-table { width: 100%; margin-top: 4mm; border-collapse: collapse; font-size: 7pt; }
+  body.print-asset-annual-inventory-mode .asset-annual-print-table { width: 100%; margin-top: 4mm; border-collapse: collapse; table-layout: fixed; overflow-wrap: anywhere; font-size: 8pt; }
   body.print-asset-annual-inventory-mode .asset-annual-print-table thead { display: table-header-group; }
   body.print-asset-annual-inventory-mode .asset-annual-print-table tr { break-inside: avoid; }
   body.print-asset-annual-inventory-mode .asset-annual-print-table th { padding: 2mm 1.3mm; background: #083e70 !important; color: #fff !important; text-align: left; print-color-adjust: exact; }
