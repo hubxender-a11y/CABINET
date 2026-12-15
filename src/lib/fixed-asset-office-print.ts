@@ -28,6 +28,34 @@ export function officeAssetsForPrint<T extends OfficePrintAsset>(assets: readonl
     .sort((a,b) => a.assetNumber.localeCompare(b.assetNumber, "fr", { numeric: true }));
 }
 
+export const inventoryVisaLabels = {
+  local: "Visa du responsable du local",
+  administration: "Visa de la chargée de l’administration",
+  managingPartner: "Visa de l’associé gérant",
+} as const;
+
+export const inventoryConditionLegend = [
+  ["TB", "Très bien"], ["B", "Bon"], ["MR", "Mauvais à réparer"], ["MD", "Mauvais à déclasser"],
+  ["M", "Mauvais état, à préciser"], ["NR", "Non renseigné"],
+] as const;
+
+export function inventoryConditionCode(value?: string | null) {
+  switch (value) {
+    case "VERY_GOOD": case "TB": return "TB";
+    case "GOOD": case "B": return "B";
+    case "MR": return "MR";
+    case "MD": return "MD";
+    case "POOR": return "M";
+    default: return "NR";
+  }
+}
+
+export function inventoryConditionTotals(rows: readonly { quantity: number; physicalCondition?: string | null; condition?: string | null }[]) {
+  const counts = { TB: 0, B: 0, MR: 0, MD: 0, M: 0, NR: 0 };
+  for (const row of rows) counts[inventoryConditionCode(row.condition ?? row.physicalCondition)] += row.quantity;
+  return inventoryConditionLegend.map(([code, label]) => ({ code, label, quantity: counts[code] }));
+}
+
 export function inventorySheetTitle(year: string | number) {
   return "Fiche d’inventaire pour IMMO " + year;
 }
@@ -88,11 +116,14 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     parent.append(element);
     return element;
   }
-  add(doc.head, "style", "@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:24px auto;padding:0 16px;max-width:1150px;font:11pt system-ui,sans-serif;color:#172321}h1{font-size:19pt;margin:.25em 0}p{margin:.4em 0 1em}table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:750px;font-size:9pt}th,td{border:1px solid #bac4c7;text-align:left;padding:5px;vertical-align:top;overflow-wrap:anywhere}th{background:#eef2f3}.numeric{text-align:right;white-space:nowrap}.inventory-inline{white-space:nowrap;overflow-wrap:normal}.inventory-inline-code,.inventory-inline-value{font-family:Consolas," + "ui-monospace,monospace;font-variant-numeric:tabular-nums}.inventory-inline-year{text-align:center;font-variant-numeric:tabular-nums}tr{break-inside:avoid}thead{display:table-header-group}button{font:inherit;padding:8px 14px;margin-bottom:16px;cursor:pointer}@media print{body{margin:0;padding:0;max-width:none}button{display:none}table{min-width:0}h1{break-after:avoid}}.company{border-bottom:2px solid #003367;padding-bottom:8px;margin-bottom:12px}.company img{display:block;max-height:18mm;max-width:65mm;object-fit:contain;margin-bottom:4px}.company p{margin:2px 0;font-size:9pt}.local-meta{margin:0 0 9px}.local-meta p{margin:2px 0}.local-meta strong{font-weight:700}");
+  add(doc.head, "style", "@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:24px auto;padding:0 16px;max-width:1150px;font:11pt system-ui,sans-serif;color:#172321}h1{font-size:19pt;margin:.25em 0}p{margin:.4em 0 1em}table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:750px;font-size:9pt}th,td{border:1px solid #bac4c7;text-align:left;padding:5px;vertical-align:top;overflow-wrap:anywhere}th{background:#eef2f3}.numeric{text-align:right;white-space:nowrap}.inventory-inline{white-space:nowrap;overflow-wrap:normal}.inventory-inline-code,.inventory-inline-value{font-family:Consolas," + "ui-monospace,monospace;font-variant-numeric:tabular-nums}.inventory-inline-year{text-align:center;font-variant-numeric:tabular-nums}tr{break-inside:avoid}thead{display:table-header-group}button{font:inherit;padding:8px 14px;margin-bottom:16px;cursor:pointer}@media print{body{margin:0;padding:0;max-width:none}button{display:none}table{min-width:0}h1{break-after:avoid}.visa-options{display:none}}.company{border-bottom:2px solid #003367;padding-bottom:8px;margin-bottom:12px}.company img{display:block;max-height:18mm;max-width:65mm;object-fit:contain;margin-bottom:4px}.company p{margin:2px 0;font-size:9pt}.local-meta{margin:0 0 9px}.local-meta p{margin:2px 0}.local-meta strong{font-weight:700}.inventory-condition-totals{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:8pt;margin:8px 0 12px;break-inside:avoid}.inventory-visa{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10mm;margin-top:10mm;break-inside:avoid}.inventory-visa article{text-align:center;min-height:24mm;font-size:9pt;border:1px solid #bac4c7;padding:7px;overflow-wrap:anywhere}.inventory-visa p{margin:1mm 0 0}.inventory-visa .ink-line{border-bottom:1px solid #526573;margin:9mm auto 0;width:80%}.visa-options{margin:0 0 17px;padding:9px 12px;border:1px solid #bac4c7}.visa-options label{display:inline-grid;gap:4px;margin:6px 12px 2px 0;font-size:9pt}.visa-options input{padding:5px 7px;font:inherit}");
   const main = add(doc.body,"main");
   const print = add(main,"button","Imprimer / Enregistrer en PDF");
   print.type = "button";
   print.onclick = () => popup.print();
+  const visaControls = add(main, "details");
+  visaControls.className = "visa-options";
+  add(visaControls, "summary", "Noms des signataires (facultatif, signature sur papier)");
   const company = add(main,"header");company.className="company";
   if(header.logo){
     try {
@@ -141,7 +172,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   for (const [index,asset] of assets.entries()) {
     const row = add(body,"tr");
     const local = [asset.locationCode?.trim(), asset.location?.trim()].filter(Boolean).join(" · ") || "—";
-    const values = [index+1, asset.name, asset.assetNumber, asset.quantity, physicalConditionLabel(asset.physicalCondition),
+    const values = [index+1, asset.name, asset.assetNumber, asset.quantity, asset.physicalCondition ? "(" + inventoryConditionCode(asset.physicalCondition) + ") " + physicalConditionLabel(asset.physicalCondition) : "Non renseigné",
       ...(locationsInRows ? [local] : []), inventoryAcquisitionYear(asset.acquiredAt),
       acquisitionCostLabel(asset), shortInventoryObservation(asset.notes)];
     for (const [column,value] of values.entries()) {
@@ -160,6 +191,28 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     }
   }
   if (assets.some(asset => asset.currency && asset.currency !== "USD")) add(main, "p", "Les anciennes valeurs dans une autre devise ne sont pas reprises dans les montants USD.");
+  const recap = add(main,"div");
+  recap.className = "inventory-condition-totals";
+  add(recap,"strong","Quantités par état :");
+  for (const item of inventoryConditionTotals(assets)) {
+    if ((item.code === "M" || item.code === "NR") && !item.quantity) continue;
+    add(recap,"span","(" + item.code + ") " + item.label + " : " + item.quantity);
+  }
+  const visaGrid = add(main,"section");
+  visaGrid.className = "inventory-visa";
+  for (const title of Object.values(inventoryVisaLabels)) {
+    const visa = add(visaGrid,"article");
+    add(visa,"strong",title);
+    const name = add(visa,"p","Nom : __________________");
+    add(visa,"div").className = "ink-line";
+    add(visa,"small","Signature");
+    const label = add(visaControls,"label", title);
+    const input = add(label,"input");
+    input.type = "text";
+    input.maxLength = 120;
+    input.placeholder = "Nom et prénom";
+    input.addEventListener("input", () => { name.textContent = input.value.trim() ? "Nom : " + input.value.trim() : "Nom : __________________"; });
+  }
   popup.focus();
   return true;
 }

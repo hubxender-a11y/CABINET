@@ -20,7 +20,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventorySheetTitle, inventoryAcquisitionYear, inventoryPrintColumns, inventoryOneLineSize } from "@/lib/fixed-asset-office-print";
+import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventorySheetTitle, inventoryAcquisitionYear, inventoryPrintColumns, inventoryOneLineSize, inventoryConditionTotals, inventoryConditionCode, inventoryVisaLabels } from "@/lib/fixed-asset-office-print";
 import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
@@ -307,6 +307,8 @@ export default function PatrimoinePage() {
   const [inventorySite, setInventorySite] = useState("Siège social de la société");
   const [inventoryNote, setInventoryNote] = useState("");
   const [inventoryDraftItems, setInventoryDraftItems] = useState<Record<string, InventoryItemDraft>>({});
+  const [pendingAnnualPrint, setPendingAnnualPrint] = useState<FixedAssetInventory | null>(null);
+  const [annualVisa, setAnnualVisa] = useState<{ administration: string; managingPartner: string; locals: Record<string, string> }>({ administration: "", managingPartner: "", locals: {} });
   const [selectedInventory, setSelectedInventory] = useState<FixedAssetInventory | null>(null);
   const [annualPrintInventory, setAnnualPrintInventory] = useState<FixedAssetInventory | null>(null);
 
@@ -659,6 +661,21 @@ export default function PatrimoinePage() {
   }
 
   function printAnnualInventory(inventory: FixedAssetInventory) {
+    setPendingAnnualPrint(inventory);
+  }
+
+  function confirmAnnualPrint(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!pendingAnnualPrint) return;
+    const inventory = pendingAnnualPrint;
+    const data = new FormData(event.currentTarget);
+    const sites = [...new Set(inventory.items.map(item => item.location || inventory.site))];
+    setAnnualVisa({
+      administration: String(data.get("visaAdmin") ?? "").trim(),
+      managingPartner: String(data.get("visaPartner") ?? "").trim(),
+      locals: Object.fromEntries(sites.map((site,index) => [site, String(data.get("visaLocal" + index) ?? "").trim()])),
+    });
+    setPendingAnnualPrint(null);
     if (inventory.id !== "draft") setSelectedInventory(inventory);
     setAnnualPrintInventory(inventory);
     window.requestAnimationFrame(() =>
@@ -1631,6 +1648,17 @@ export default function PatrimoinePage() {
             </form>
           </div>
         )}
+      {pendingAnnualPrint && <div role="dialog" aria-modal="true" aria-labelledby="asset-annual-visa-title" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">
+        <form onSubmit={confirmAnnualPrint} className="my-auto grid w-full max-w-2xl gap-4 rounded-2xl bg-white p-5 shadow-2xl">
+          <div><h2 id="asset-annual-visa-title" className="font-semibold text-slate-900">Noms pour les visas papier</h2><p className="mt-1 text-sm text-slate-600">Facultatif. Les noms sont imprimés, mais chacun signe à la main. Rien n’est ajouté à l’archive.</p></div>
+          <div className="grid max-h-[45vh] gap-3 overflow-auto sm:grid-cols-2">
+            {[...new Set(pendingAnnualPrint.items.map(item => item.location || pendingAnnualPrint.site))].map((site,index) => <label key={site} className="grid gap-1 text-sm">{inventoryVisaLabels.local} · {site}<input name={"visaLocal" + index} maxLength={120} autoComplete="off" className="rounded-lg border border-slate-300 px-3 py-2" /></label>)}
+            <label className="grid gap-1 text-sm">{inventoryVisaLabels.administration}<input name="visaAdmin" maxLength={120} autoComplete="off" className="rounded-lg border border-slate-300 px-3 py-2" /></label>
+            <label className="grid gap-1 text-sm">{inventoryVisaLabels.managingPartner}<input name="visaPartner" maxLength={120} autoComplete="off" className="rounded-lg border border-slate-300 px-3 py-2" /></label>
+          </div>
+          <div className="flex justify-end gap-3"><button type="button" onClick={() => setPendingAnnualPrint(null)} className="asset-period-secondary">Annuler</button><button type="submit" className="asset-annual-close"><Printer className="h-4 w-4" /> Continuer vers l’impression</button></div>
+        </form>
+      </div>}
       {annualPrintInventory && <div className="asset-annual-inventory-print" aria-hidden="true">
         {[...new Set(annualPrintInventory.items.map((item) => item.location || annualPrintInventory.site))].map((site) => {
           const siteItems = annualPrintInventory.items.filter((item) => (item.location || annualPrintInventory.site) === site);
@@ -1642,12 +1670,16 @@ export default function PatrimoinePage() {
             <div className="asset-annual-print-title"><h1>{inventorySheetTitle(annualPrintInventory.year)}</h1><div><span><strong>Local :</strong> {inventoryLocalNumber(siteItems)}</span><span><strong>Nom du local :</strong> {site}</span></div></div>
             {annualPrintInventory.note && <p className="asset-annual-print-note"><strong>Note de clôture :</strong> {annualPrintInventory.note}</p>}
             <table className="asset-annual-print-table"><colgroup>{layout.columns.map((width,index) => <col key={index} style={{width: width + "%"}} />)}</colgroup><thead><tr><th>N°</th><th>Désignation de l’article</th><th className="asset-annual-inline">Code du bien</th><th>Quantité</th><th>État</th><th className="asset-annual-inline">Année d’acquisition</th><th className="asset-annual-inline">Valeur (USD)</th><th>Observation</th></tr></thead><tbody>
-              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td className="asset-annual-inline asset-annual-mono" style={{fontSize: inventoryOneLineSize(item.assetNumber, layout.code, 8)}}>{item.assetNumber}</td><td>{item.quantity}</td><td>{item.conditionLabel}</td><td className="asset-annual-inline asset-annual-year">{inventoryAcquisitionYear(item.acquiredAt,item.acquisitionYear)}</td><td className="asset-annual-inline asset-annual-mono asset-annual-value" style={{fontSize: inventoryOneLineSize(inventoryUsdValue(item.value,item.currency), layout.value, 7.5)}}>{inventoryUsdValue(item.value,item.currency)}</td><td className="asset-annual-print-observation">{shortInventoryObservation(item.observation)}</td></tr>)}
+              {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td className="asset-annual-inline asset-annual-mono" style={{fontSize: inventoryOneLineSize(item.assetNumber, layout.code, 8)}}>{item.assetNumber}</td><td>{item.quantity}</td><td>({inventoryConditionCode(item.condition)}) {item.conditionLabel}</td><td className="asset-annual-inline asset-annual-year">{inventoryAcquisitionYear(item.acquiredAt,item.acquisitionYear)}</td><td className="asset-annual-inline asset-annual-mono asset-annual-value" style={{fontSize: inventoryOneLineSize(inventoryUsdValue(item.value,item.currency), layout.value, 7.5)}}>{inventoryUsdValue(item.value,item.currency)}</td><td className="asset-annual-print-observation">{shortInventoryObservation(item.observation)}</td></tr>)}
             </tbody></table>
             <div className="asset-annual-print-summary"><p>{siteItems.length} référence(s) inventoriée(s) · quantités constatées : {siteItems.reduce((sum, item) => sum + item.quantity, 0)}</p>{usdItems.length > 0 && <strong>Valeur (USD) : {inventoryUsdValue(totalUsd,"USD")}</strong>}</div>
             {siteItems.some(item => item.currency !== "USD") && <p className="asset-annual-print-legend">Les anciennes valeurs dans une autre devise ne sont pas reprises dans les montants USD.</p>}
-            <p className="asset-annual-print-legend"><strong>État physique :</strong> TB Très bon · B Bon · MR Mauvais, à réparer · MD Mauvais, à déclasser</p>
-            <div className="asset-annual-signatures"><div><span>Responsable du local</span><small>Nom, date et signature</small></div><div><span>Administration</span><small>Nom, date et signature</small></div><div><span>Associé-Gérant</span><small>Nom, date et signature</small></div></div>
+            <div className="asset-print-condition-totals"><strong>Quantités par état :</strong>{inventoryConditionTotals(siteItems).filter(item => item.quantity || (item.code !== "M" && item.code !== "NR")).map(item => <span key={item.code}>({item.code}) {item.label} : {item.quantity}</span>)}</div>
+            <div className="asset-annual-signatures">{([
+              [inventoryVisaLabels.local, annualVisa.locals[site]],
+              [inventoryVisaLabels.administration, annualVisa.administration],
+              [inventoryVisaLabels.managingPartner, annualVisa.managingPartner],
+            ] as const).map(([title, name]) => <div key={title}><span>{title}</span><small>Nom : {name || "__________________"}</small><small className="asset-visa-ink">Signature</small></div>)}</div>
             <p className="asset-annual-print-audit">Fiche clôturée dans le logiciel par {annualPrintInventory.createdByName} · {formatDate(annualPrintInventory.createdAt)} · Exercice {annualPrintInventory.year}</p>
             <DocumentFooter />
           </section>;
