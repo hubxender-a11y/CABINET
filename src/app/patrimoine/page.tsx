@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import Image from "next/image";
-import { buildCtrsAssetCode, isGeneratedCtrsAssetCode, usesCtrsAssetCode } from "@/lib/ctrs-asset-code";
+import { buildCtrsAssetCode, usesCtrsAssetCode } from "@/lib/ctrs-asset-code";
 import { useAssetIntake, type AssetIntakeRow, officeKey as intakeOfficeKey } from "@/components/fixed-asset-intake";
 import {
   Archive,
@@ -244,11 +244,12 @@ function movementTypeLabel(type: string) {
   return labels[type] ?? type;
 }
 
-function EditAssetCategory({ initialCategory }: { initialCategory: string }) {
+function EditAssetCategory({ initialCategory, onCategoryChange }: { initialCategory: string; onCategoryChange: (category: string) => void }) {
   const original = findAssetCategoryPath(initialCategory);
   const [familyCode, setFamilyCode] = useState(original?.family.code ?? "");
   const [groupCode, setGroupCode] = useState(original?.group.code ?? "");
-  const [category, setCategory] = useState(initialCategory);
+  const [category, setSelectedCategory] = useState(initialCategory);
+  function setCategory(value: string) { setSelectedCategory(value); onCategoryChange(value); }
   const family = FIXED_ASSET_CATEGORY_TREE.find((node) => node.code === familyCode);
   const group = family?.children?.find((node) => node.code === groupCode);
   const accounts = group ? listAssetCategoryAccounts(group) : [];
@@ -320,6 +321,14 @@ export default function PatrimoinePage() {
   }, [requestedInventory]);
   const [movementAsset, setMovementAsset] = useState<FixedAsset | null>(null);
   const [editingAsset, setEditingAsset] = useState<FixedAsset | null>(null);
+  const [editCodeInputs, setEditCodeInputs] = useState({ local: "", category: "", quantity: "" });
+  function openAssetEdit(asset: FixedAsset) {
+    setEditCodeInputs({ local: asset.locationCode ?? "", category: asset.category, quantity: String(asset.quantity) });
+    setEditingAsset(asset);
+  }
+  const editCode = automaticAssetCode && editingAsset
+    ? buildCtrsAssetCode(editCodeInputs.local, editCodeInputs.category, Number(editCodeInputs.quantity))
+    : undefined;
   const [detailsAsset, setDetailsAsset] = useState<FixedAsset | null>(null);
   const [detailPhoto, setDetailPhoto] = useState<{ assetId: string; url: string } | null>(null);
   const [movementType, setMovementType] = useState<MovementType>("ASSIGNMENT");
@@ -529,12 +538,17 @@ export default function PatrimoinePage() {
     const photo = formData.get("photo");
     const removePhoto = formData.get("removePhoto") === "on";
     const updatedQuantity = formData.has("quantity") ? Number(formData.get("quantity")) : editingAsset.quantity;
+    const selectedCategory = String(formData.get("category") ?? "").trim();
+    const localCode = String(formData.get("locationCode") ?? "").trim();
+    const updatedCode = automaticAssetCode
+      ? buildCtrsAssetCode(localCode, selectedCategory, updatedQuantity) ?? editingAsset.assetNumber
+      : String(formData.get("assetNumber") ?? "").trim();
     try {
       const payload: Record<string, string | number | boolean | null> = {
-        assetNumber: String(formData.get("assetNumber") ?? "").trim(),
+        assetNumber: updatedCode,
         name: String(formData.get("name") ?? "").trim(),
-        category: String(formData.get("category") ?? "").trim(),
-        ...(updatedQuantity !== editingAsset.quantity ? { quantity: updatedQuantity, expectedQuantity: editingAsset.quantity } : {}),
+        category: selectedCategory,
+        ...((automaticAssetCode || updatedQuantity !== editingAsset.quantity) && editingAsset.status !== "DISPOSED" ? { quantity: updatedQuantity, expectedQuantity: editingAsset.quantity } : {}),
         ...(formData.has("serialNumber") ? { serialNumber: String(formData.get("serialNumber") ?? "").trim() } : {}),
         acquisitionYear: Number(formData.get("acquisitionYear")),
         inServiceAt: String(formData.get("inServiceAt") ?? ""),
@@ -543,7 +557,7 @@ export default function PatrimoinePage() {
         usefulLifeMonths: Number(formData.get("usefulLifeMonths")),
         assignedTo: String(formData.get("assignedTo") ?? "").trim(),
         location: String(formData.get("location") ?? "").trim(),
-        locationCode: String(formData.get("locationCode") ?? "").trim() || null,
+        locationCode: localCode || null,
         physicalCondition: String(formData.get("physicalCondition") ?? "") || null,
         notes: String(formData.get("notes") ?? "").trim(),
         ...(removePhoto ? { removePhoto: true } : {}),
@@ -1438,7 +1452,7 @@ export default function PatrimoinePage() {
                   </button>
                   <button type="button" aria-label={`Plus d’actions pour ${asset.name}`} aria-expanded={activeAssetActions === asset.id} onClick={() => setActiveAssetActions(activeAssetActions === asset.id ? "" : asset.id)} className="mt-1 min-h-11 w-10 shrink-0 text-lg font-bold text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700" title="Plus d’actions"><span aria-hidden="true">⋯</span></button>
                   {activeAssetActions === asset.id && <div className="col-span-2 flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-2 py-1">
-                    {canManageRegistry && <><button type="button" onClick={() => setEditingAsset(asset)} aria-label={`Modifier ${asset.name}`} title="Modifier" className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700"><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => void deleteAsset(asset)} aria-label={`Supprimer ${asset.name}`} title="Supprimer" className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></>}
+                    {canManageRegistry && <><button type="button" onClick={() => openAssetEdit(asset)} aria-label={`Modifier ${asset.name}`} title="Modifier" className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700"><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => void deleteAsset(asset)} aria-label={`Supprimer ${asset.name}`} title="Supprimer" className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></>}
                     {asset.status !== "DISPOSED" &&
                       [
                         "COMPANY_ADMIN",
@@ -1540,14 +1554,21 @@ export default function PatrimoinePage() {
         <div role="dialog" aria-modal="true" aria-labelledby="asset-edit-title" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">
           <form key={editingAsset.id} onSubmit={saveAssetEdit} className="my-auto grid w-full max-w-4xl gap-4 rounded-2xl bg-white p-5 shadow-2xl sm:grid-cols-2">
             <div className="sm:col-span-2"><h2 id="asset-edit-title" className="text-lg font-semibold text-slate-900">Modifier le matériel</h2><p className="mt-1 text-sm text-slate-500">{editingAsset.registryNumber == null ? "" : `N° ${editingAsset.registryNumber} · `}{editingAsset.assetNumber} · Les changements sont inscrits au journal d’audit.</p></div>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Code du bien<input required minLength={2} maxLength={60} name="assetNumber" readOnly={automaticAssetCode && isGeneratedCtrsAssetCode(editingAsset.assetNumber)} defaultValue={editingAsset.assetNumber} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Code du bien
+              {automaticAssetCode ? <>
+                <input readOnly name="assetNumber" value={editCode ?? editingAsset.assetNumber} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono" />
+                <span aria-live="polite" className="text-xs font-normal text-slate-500">{editCode
+                  ? "Recalculé à partir du local, du compte et de la quantité actuelle. Appliqué à l’enregistrement."
+                  : "Code existant conservé tant que le numéro du local, le compte ou la quantité manque."}</span>
+              </> : <input required minLength={2} maxLength={60} name="assetNumber" defaultValue={editingAsset.assetNumber} className="rounded-xl border border-slate-200 px-3 py-2.5" />}
+            </label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Désignation<input required minLength={2} maxLength={180} name="name" defaultValue={editingAsset.name} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Quantité actuelle<input type="number" inputMode="numeric" name="quantity" min={1} max={100000} step={1} required disabled={editingAsset.status === "DISPOSED"} defaultValue={editingAsset.quantity} className="rounded-xl border border-slate-200 px-3 py-2.5 disabled:bg-slate-100" /><span className="text-xs font-normal text-slate-500">Les ajustements sont conservés dans l’historique.</span></label>
-            <EditAssetCategory initialCategory={editingAsset.category} />
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Quantité actuelle<input type="number" inputMode="numeric" name="quantity" min={1} max={100000} step={1} required disabled={editingAsset.status === "DISPOSED"} value={editCodeInputs.quantity} onChange={(event) => setEditCodeInputs((previous) => ({ ...previous, quantity: event.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5 disabled:bg-slate-100" /><span className="text-xs font-normal text-slate-500">Les ajustements sont conservés dans l’historique.</span></label>
+            <EditAssetCategory initialCategory={editingAsset.category} onCategoryChange={(category) => setEditCodeInputs((previous) => ({ ...previous, category }))} />
             <label className="grid gap-1 text-sm font-medium text-slate-700">N° de série fabricant<input maxLength={120} name="serialNumber" defaultValue={editingAsset.serialNumber ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Affecté à<input maxLength={160} name="assignedTo" defaultValue={editingAsset.assignedTo ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Nom du local<input maxLength={160} name="location" defaultValue={editingAsset.location ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Numéro du local<input maxLength={40} name="locationCode" inputMode="numeric" pattern="[0-9]+" defaultValue={editingAsset.locationCode ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Numéro du local<input maxLength={40} name="locationCode" inputMode="numeric" pattern="[0-9]+" value={editCodeInputs.local} onChange={(event) => setEditCodeInputs((previous) => ({ ...previous, local: event.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">État physique<select name="physicalCondition" defaultValue={editingAsset.physicalCondition ?? ""} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Année d’acquisition<input required type="number" inputMode="numeric" min="1000" max={today ? Number(today.slice(0, 4)) : undefined} step="1" name="acquisitionYear" defaultValue={editingAsset.acquiredAt.slice(0, 4)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Mise en service<input required type="date" max={today || undefined} name="inServiceAt" defaultValue={editingAsset.inServiceAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>

@@ -257,6 +257,40 @@ describe('FixedAssetsService', () => {
     },
   );
 
+  it('recalculates only the edited CTRS asset using its updated local, account and quantity', async () => {
+    prisma.company.findUnique.mockResolvedValue({ legalName: 'Cabinet Transparency SARL', tradeName: null });
+    prisma.fixedAsset.findFirst.mockResolvedValue({
+      ...asset, assetNumber: 'CTRS/01/14/2443/01', locationCode: '14',
+      acquisitionCost: new Prisma.Decimal(asset.acquisitionCost), residualValue: new Prisma.Decimal(asset.residualValue),
+    });
+    transaction.fixedAsset.update.mockResolvedValue({ ...asset, assetNumber: 'CTRS/01/15/2442/03', quantity: 3 });
+    await service.update(assetId, {
+      locationCode: '15', category: '2442 - Ordinateurs portables', quantity: 3, expectedQuantity: 1,
+      assetNumber: 'MANUAL-IGNORED',
+    }, companyId, userId);
+    expect(transaction.fixedAsset.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: assetId, companyId, quantity: 1 }),
+      data: expect.objectContaining({ assetNumber: 'CTRS/01/15/2442/03', quantity: 3 }),
+    }));
+    expect(transaction.fixedAssetMovement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ companyId, assetId, quantityDelta: 2 }),
+    });
+  });
+
+  it('keeps the legacy CTRS code when the local or account is missing', async () => {
+    prisma.company.findUnique.mockResolvedValue({ legalName: 'Cabinet Transparency', tradeName: null });
+    prisma.fixedAsset.findFirst.mockResolvedValue({
+      ...asset, assetNumber: 'LEGACY-1', locationCode: null,
+      acquisitionCost: new Prisma.Decimal(asset.acquisitionCost), residualValue: new Prisma.Decimal(asset.residualValue),
+    });
+    transaction.fixedAsset.update.mockResolvedValue({ ...asset, assetNumber: 'LEGACY-1' });
+    await service.update(assetId, { category: 'Ancien matériel', name: 'Ancien bien' }, companyId, userId);
+    expect(transaction.fixedAsset.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ assetNumber: 'LEGACY-1' }),
+    }));
+    expect(transaction.fixedAssetMovement.create).not.toHaveBeenCalled();
+  });
+
   it('rejects changing a quantity that has moved since the form opened', async () => {
     prisma.fixedAsset.findFirst.mockResolvedValue({ ...asset, quantity: 5 });
     await expect(service.update(assetId, { quantity: 4, expectedQuantity: 1 }, companyId, userId)).rejects.toThrow('La quantité a changé');

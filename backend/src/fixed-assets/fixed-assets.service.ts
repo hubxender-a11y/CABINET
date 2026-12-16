@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { buildCtrsAssetCode, isGeneratedCtrsAssetCode, usesCtrsAssetCode } from './asset-code';
+import { buildCtrsAssetCode, usesCtrsAssetCode } from './asset-code';
 import { parseCalendarDate } from '../calendar-date';
 import { acquisitionConfirmedBy, resolveAssetAcquisition } from './acquisition-year';
 import { PrismaService } from '../database/prisma.service';
@@ -520,15 +520,21 @@ export class FixedAssetsService {
     if (quantityDelta && asset.status === 'DISPOSED') {
       throw new BadRequestException('La quantité ne peut plus être modifiée après la sortie du patrimoine.');
     }
-    let assetNumber = dto.assetNumber?.trim() ?? asset.assetNumber;
-    if (assetNumber !== asset.assetNumber && isGeneratedCtrsAssetCode(asset.assetNumber)) {
-      const company = await this.prisma.company.findUnique({
-        where: { id: companyId }, select: { legalName: true, tradeName: true },
-      });
-      if (usesCtrsAssetCode(company)) assetNumber = asset.assetNumber;
-    }
     const name = dto.name?.trim() ?? asset.name;
     const category = dto.category?.trim() ?? asset.category;
+    const location = dto.location === undefined ? asset.location : dto.location?.trim() || null;
+    const locationCode = dto.locationCode === undefined
+      ? (location !== asset.location ? null : asset.locationCode)
+      : dto.locationCode?.trim() || null;
+    const recalculateCode = dto.assetNumber !== undefined || dto.category !== undefined ||
+      dto.location !== undefined || dto.locationCode !== undefined || dto.quantity !== undefined;
+    const company = recalculateCode ? await this.prisma.company.findUnique({
+      where: { id: companyId }, select: { legalName: true, tradeName: true },
+    }) : null;
+    const automaticCode = usesCtrsAssetCode(company);
+    const assetNumber = automaticCode
+      ? buildCtrsAssetCode(locationCode, category, requestedQuantity) ?? asset.assetNumber
+      : dto.assetNumber?.trim() ?? asset.assetNumber;
     if (!assetNumber || !name || !category) throw new BadRequestException('Le numéro, la désignation et la catégorie sont requis.');
     const { acquiredAt, acquisitionYearOnly, changed: acquisitionChanged } = resolveAssetAcquisition(dto, asset);
     const inServiceAt = dto.inServiceAt ? new Date(dto.inServiceAt) : asset.inServiceAt;
@@ -552,7 +558,7 @@ export class FixedAssetsService {
     } else if (dto.removePhoto) photoData = null;
     return this.prisma.$transaction(async (transaction) => {
       const updated = await transaction.fixedAsset.update({
-        where: { id: asset.id, companyId, ...(quantityDelta ? { quantity: asset.quantity, status: { not: "DISPOSED" } } : {}) },
+        where: { id: asset.id, companyId, ...(quantityDelta || automaticCode ? { quantity: asset.quantity } : {}), ...(quantityDelta ? { status: { not: "DISPOSED" } } : {}) },
         data: {
           assetNumber, name, category,
           ...(quantityDelta ? { quantity: requestedQuantity } : {}),
@@ -561,15 +567,15 @@ export class FixedAssetsService {
           usefulLifeMonths: dto.usefulLifeMonths ?? asset.usefulLifeMonths,
           currency: dto.currency ?? asset.currency,
           assignedTo: dto.assignedTo === undefined ? asset.assignedTo : dto.assignedTo?.trim() || null,
-          location: dto.location === undefined ? asset.location : dto.location?.trim() || null,
-          locationCode: dto.locationCode === undefined ? (dto.location !== undefined && (dto.location?.trim() || null) !== asset.location ? null : asset.locationCode) : dto.locationCode?.trim() || null,
+          location,
+          locationCode,
           physicalCondition: dto.physicalCondition === undefined ? asset.physicalCondition : dto.physicalCondition,
           notes: dto.notes === undefined ? asset.notes : dto.notes?.trim() || null,
           ...(photoData !== undefined ? { photoData, photoMimeType: photoData ? dto.photoMimeType! : null, photoSize: photoData?.length ?? null } : {}),
         },
         select: { id: true, assetNumber: true, name: true, category: true, photoSize: true, quantity: true },
       }).catch((error: unknown) => {
-        if (quantityDelta && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        if ((quantityDelta || automaticCode) && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
           throw new ConflictException("La quantité ou l’état du bien a changé. Actualisez la fiche.");
         }
         throw error;
