@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import Image from "next/image";
+import { buildCtrsAssetCode, isGeneratedCtrsAssetCode, usesCtrsAssetCode } from "../../../backend/src/fixed-assets/asset-code";
 import { useAssetIntake, type AssetIntakeRow, officeKey as intakeOfficeKey } from "@/components/fixed-asset-intake";
 import {
   Archive,
@@ -30,6 +31,7 @@ import {
   findAssetCategoryPath,
   FIXED_ASSET_CATEGORY_TREE,
   formatAssetCategory,
+  listAssetCategoryAccounts,
   listAssetCategoryChoices,
   listAssetCategoryOptions,
 } from "@/lib/fixed-asset-categories";
@@ -242,6 +244,57 @@ function movementTypeLabel(type: string) {
   return labels[type] ?? type;
 }
 
+function EditAssetCategory({ initialCategory }: { initialCategory: string }) {
+  const original = findAssetCategoryPath(initialCategory);
+  const [familyCode, setFamilyCode] = useState(original?.family.code ?? "");
+  const [groupCode, setGroupCode] = useState(original?.group.code ?? "");
+  const [category, setCategory] = useState(initialCategory);
+  const family = FIXED_ASSET_CATEGORY_TREE.find((node) => node.code === familyCode);
+  const group = family?.children?.find((node) => node.code === groupCode);
+  const accounts = group ? listAssetCategoryAccounts(group) : [];
+  const keepOriginal = category === initialCategory && !accounts.some((node) => listAssetCategoryOptions(node).some((option) => option.value === initialCategory));
+  const classes = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 disabled:bg-slate-50";
+  return (
+    <fieldset className="space-y-3 rounded-xl border border-blue-100 p-4 sm:col-span-2">
+      <legend className="px-1 text-sm font-semibold text-slate-800">Catégorisation</legend>
+      <div className="grid gap-3 md:grid-cols-3">
+        <label className="grid gap-1 text-sm font-medium text-slate-700">Famille
+          <select className={classes} value={familyCode} onChange={(event) => {
+            const value = event.target.value;
+            setFamilyCode(value); setGroupCode(""); setCategory(!value && !original ? initialCategory : "");
+          }}>
+            <option value="">{original ? "Choisir une famille" : "Ancienne catégorie (conserver)"}</option>
+            {FIXED_ASSET_CATEGORY_TREE.map((node) => <option key={node.code} value={node.code}>{node.code} · {node.label}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-slate-700">Sous-catégorie
+          <select className={classes} value={groupCode} disabled={!family} onChange={(event) => {
+            const value = event.target.value;
+            const node = family?.children?.find((candidate) => candidate.code === value);
+            setGroupCode(value);
+            setCategory(node && !node.children?.length && listAssetCategoryOptions(node).length === 1 ? formatAssetCategory(node) : "");
+          }}>
+            <option value="">Choisir une sous-catégorie</option>
+            {family?.children?.map((node) => <option key={node.code} value={node.code}>{node.code} · {node.label}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-medium text-slate-700">Compte et type de bien
+          <select className={classes} name="category" value={category} required onChange={(event) => setCategory(event.target.value)}>
+            {keepOriginal && <option value={initialCategory}>{initialCategory}</option>}
+            <option value="">Choisir le compte ou le type</option>
+            {accounts.map((node) => {
+              const options = listAssetCategoryOptions(node);
+              return options.length > 1
+                ? <optgroup key={node.code} label={formatAssetCategory(node)}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup>
+                : <option key={node.code} value={options[0].value}>{options[0].label}</option>;
+            })}
+          </select>
+        </label>
+      </div>
+    </fieldset>
+  );
+}
+
 export default function PatrimoinePage() {
   const today = useKinshasaDate() ?? "";
   const requestedInventory = useSyncExternalStore(subscribeToLocation, requestedInventoryFromLocation, () => "");
@@ -250,6 +303,7 @@ export default function PatrimoinePage() {
     ? requestedPeriod
     : today.slice(0, 7);
   const { profile: printCompany } = useCompanyProfile();
+  const automaticAssetCode = usesCtrsAssetCode(printCompany);
   const [assets, setAssets] = useState<FixedAsset[]>([]);
   const [assetSearch, setAssetSearch] = useState("");
   const [assetStatus, setAssetStatus] = useState("");
@@ -272,6 +326,7 @@ export default function PatrimoinePage() {
   const [activeAssetActions, setActiveAssetActions] = useState("");
   const [expandedAssetId, setExpandedAssetId] = useState("");
   const [assetNumber, setAssetNumber] = useState("");
+  const [newLocationCode, setNewLocationCode] = useState("");
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
   const [categoryFamily, setCategoryFamily] = useState("");
@@ -399,8 +454,10 @@ export default function PatrimoinePage() {
     setError("");
     setMessage("");
     try {
+      const generatedOrManualCode = automaticAssetCode ? automaticCodePreview : assetNumber.trim();
+      if (!generatedOrManualCode) throw new Error("Vérifiez le numéro du local, le compte et la quantité pour générer le code du bien.");
       const payload: Record<string, string | number> = {
-        assetNumber: assetNumber.trim(),
+        assetNumber: generatedOrManualCode,
         name: name.trim(),
         category: category.trim(),
         acquisitionYear: Number(acquisitionYear),
@@ -432,6 +489,7 @@ export default function PatrimoinePage() {
         body: JSON.stringify(payload),
       });
       setAssetNumber("");
+      setNewLocationCode("");
       setName("");
       setCategory("");
       setCategoryFamily("");
@@ -742,6 +800,9 @@ export default function PatrimoinePage() {
   const categoryFamilyNode = FIXED_ASSET_CATEGORY_TREE.find((family) => family.code === categoryFamily);
   const categoryGroupNode = categoryFamilyNode?.children?.find((group) => group.code === categoryGroup);
   const categoryPath = findAssetCategoryPath(category);
+  const automaticCodePreview = automaticAssetCode && categoryPath
+    ? buildCtrsAssetCode(newLocationCode, categoryPath.item.code, Number(assetQuantity))
+    : undefined;
   const categoryChoices = listAssetCategoryChoices();
   const filterCategoryChoices = assetCategoryFamily && assetCategoryFamily !== "legacy"
     ? categoryChoices.filter((choice) => choice.familyCode === assetCategoryFamily)
@@ -1103,7 +1164,7 @@ export default function PatrimoinePage() {
             <h2 className="font-semibold text-slate-900 sm:col-span-2 xl:col-span-4">
               Fiche du bien patrimonial
             </h2>
-            <p className="sm:col-span-2 xl:col-span-4 text-xs text-slate-600">Pour le registre officiel, renseignez le code du bien, la désignation, le compte, l’année d’acquisition et la date de mise en service. Les montants peuvent rester à zéro.</p>
+            <p className="sm:col-span-2 xl:col-span-4 text-xs text-slate-600">Pour le registre officiel, renseignez {automaticAssetCode ? "le numéro du local" : "le code du bien"}, la désignation, le compte, l’année d’acquisition et la date de mise en service. Les montants peuvent rester à zéro.</p>
 
             <div className="space-y-2 text-sm font-medium text-slate-700">
               <div>N° d’enregistrement</div>
@@ -1111,16 +1172,13 @@ export default function PatrimoinePage() {
             </div>
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Code du bien
-              <input
-                required
-                minLength={2}
-                maxLength={60}
-                value={assetNumber}
-                onChange={(event) => setAssetNumber(event.target.value)}
-                placeholder="Ex. MAT-2026-001"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
-              />
-              <span className="block text-xs font-normal text-slate-500">Ce code peut être utilisé sur plusieurs biens.</span>
+              {automaticAssetCode ? <>
+                <input readOnly aria-label="Code du bien automatique" value={automaticCodePreview ?? ""} placeholder="Généré automatiquement" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono" />
+                <span className="block text-xs font-normal text-slate-500">CTRS/01, numéro du local, compte OHADA et quantité initiale.</span>
+              </> : <>
+                <input required minLength={2} maxLength={60} value={assetNumber} onChange={(event) => setAssetNumber(event.target.value)} placeholder="Ex. MAT-2026-001" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
+                <span className="block text-xs font-normal text-slate-500">Ce code peut être utilisé sur plusieurs biens.</span>
+              </>}
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Désignation
@@ -1145,16 +1203,16 @@ export default function PatrimoinePage() {
                   </select>
                 </label>
                 <label className="space-y-2 text-sm font-medium text-slate-700">Sous-catégorie
-                  <select required disabled={!categoryFamilyNode} value={categoryGroup} onChange={(event) => { const nextGroup = categoryFamilyNode?.children?.find((item) => item.code === event.target.value); setCategoryGroup(event.target.value); setCategory(nextGroup && !nextGroup.children?.length ? formatAssetCategory(nextGroup) : ""); }} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 disabled:bg-slate-50">
+                  <select required disabled={!categoryFamilyNode} value={categoryGroup} onChange={(event) => { const nextGroup = categoryFamilyNode?.children?.find((item) => item.code === event.target.value); setCategoryGroup(event.target.value); setCategory(nextGroup && !nextGroup.children?.length && listAssetCategoryOptions(nextGroup).length === 1 ? formatAssetCategory(nextGroup) : ""); }} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 disabled:bg-slate-50">
                     <option value="">Choisir une sous-catégorie</option>
                     {(categoryFamilyNode?.children ?? []).map((group) => <option key={group.code} value={group.code}>{group.code} · {group.label}</option>)}
                   </select>
                 </label>
-                {categoryGroupNode?.children?.length ? (
+                {categoryGroupNode && (categoryGroupNode.children?.length || listAssetCategoryOptions(categoryGroupNode).length > 1) ? (
                   <label className="space-y-2 text-sm font-medium text-slate-700">Catégorie précise
                     <select required value={categoryPath?.group.code === categoryGroup ? category : ""} onChange={(event) => setCategory(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5">
                       <option value="">Choisir le compte d’immobilisation</option>
-                      {categoryGroupNode.children.map((item) => { const options = listAssetCategoryOptions(item); return options.length > 1 ? <optgroup key={item.code} label={formatAssetCategory(item)}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup> : <option key={item.code} value={options[0].value}>{options[0].label}</option>; })}
+                      {listAssetCategoryAccounts(categoryGroupNode).map((item) => { const options = listAssetCategoryOptions(item); return options.length > 1 ? <optgroup key={item.code} label={formatAssetCategory(item)}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup> : <option key={item.code} value={options[0].value}>{options[0].label}</option>; })}
                     </select>
                   </label>
                 ) : <div className="flex items-end"><p className="w-full rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">{category ? `Compte sélectionné : ${category}` : "Sélectionnez une sous-catégorie."}</p></div>}
@@ -1241,7 +1299,7 @@ export default function PatrimoinePage() {
               />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">Numéro du local
-              <input name="locationCode" inputMode="numeric" pattern="[0-9]+" maxLength={40} placeholder="Ex. 11" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
+              <input name="locationCode" required={automaticAssetCode} value={newLocationCode} onChange={(event) => setNewLocationCode(event.target.value)} inputMode="numeric" pattern="[0-9]+" maxLength={40} placeholder="Ex. 11" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">État physique
               <select name="physicalCondition"  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select>
@@ -1482,10 +1540,10 @@ export default function PatrimoinePage() {
         <div role="dialog" aria-modal="true" aria-labelledby="asset-edit-title" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">
           <form key={editingAsset.id} onSubmit={saveAssetEdit} className="my-auto grid w-full max-w-4xl gap-4 rounded-2xl bg-white p-5 shadow-2xl sm:grid-cols-2">
             <div className="sm:col-span-2"><h2 id="asset-edit-title" className="text-lg font-semibold text-slate-900">Modifier le matériel</h2><p className="mt-1 text-sm text-slate-500">{editingAsset.registryNumber == null ? "" : `N° ${editingAsset.registryNumber} · `}{editingAsset.assetNumber} · Les changements sont inscrits au journal d’audit.</p></div>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Code du bien<input required minLength={2} maxLength={60} name="assetNumber" defaultValue={editingAsset.assetNumber} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Code du bien<input required minLength={2} maxLength={60} name="assetNumber" readOnly={automaticAssetCode && isGeneratedCtrsAssetCode(editingAsset.assetNumber)} defaultValue={editingAsset.assetNumber} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Désignation<input required minLength={2} maxLength={180} name="name" defaultValue={editingAsset.name} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Quantité actuelle<input type="number" inputMode="numeric" name="quantity" min={1} max={100000} step={1} required disabled={editingAsset.status === "DISPOSED"} defaultValue={editingAsset.quantity} className="rounded-xl border border-slate-200 px-3 py-2.5 disabled:bg-slate-100" /><span className="text-xs font-normal text-slate-500">Les ajustements sont conservés dans l’historique.</span></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Catégorisation<input required minLength={2} maxLength={80} name="category" defaultValue={editingAsset.category} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <EditAssetCategory initialCategory={editingAsset.category} />
             <label className="grid gap-1 text-sm font-medium text-slate-700">N° de série fabricant<input maxLength={120} name="serialNumber" defaultValue={editingAsset.serialNumber ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Affecté à<input maxLength={160} name="assignedTo" defaultValue={editingAsset.assignedTo ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Nom du local<input maxLength={160} name="location" defaultValue={editingAsset.location ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>

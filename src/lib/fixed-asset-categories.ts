@@ -160,44 +160,223 @@ export function formatAssetCategory(node: AssetCategoryNode) {
 
 
 const MATERIAL_TYPES: Record<string, readonly string[]> = {
+  "2211": [
+    "Terrains de cultures",
+    "Terrains de pépinières",
+    "Terrains de plantation"
+  ],
+  "2212": [
+    "Terrains forestiers",
+    "Terrains de reboisement"
+  ],
+  "2221": [
+    "Parcelles constructibles",
+    "Terrains pour entrepôts ou ateliers"
+  ],
+  "2228": [
+    "Parcelles non bâties",
+    "Réserves foncières"
+  ],
+  "2231": [
+    "Terrains d’usines",
+    "Terrains de hangars agricoles"
+  ],
+  "2232": [
+    "Terrains de bureaux",
+    "Terrains de magasins ou entrepôts"
+  ],
+  "2234": [
+    "Terrains affectés à des équipements collectifs"
+  ],
+  "2235": [
+    "Terrains non affectés à l’exploitation"
+  ],
+  "2238": [
+    "Autres parcelles bâties"
+  ],
+  "2241": [
+    "Arbres d’aménagement de terrain"
+  ],
+  "2248": [
+    "Drainage de terrains",
+    "Terrassement et nivellement de terrains"
+  ],
+  "2251": [
+    "Carrières de pierre",
+    "Carrières de sable ou de gravier"
+  ],
+  "2261": [
+    "Parkings aménagés",
+    "Aires de stationnement"
+  ],
+  "227": [
+    "Parcelles détenues en concession"
+  ],
+  "2281": [
+    "Terrains d’immeubles destinés à la location"
+  ],
+  "2285": [
+    "Terrains des logements de fonction"
+  ],
+  "2288": [
+    "Autres réserves foncières"
+  ],
+  "2291": [
+    "Aménagement agricole en chantier"
+  ],
+  "2292": [
+    "Terrassement de terrain nu en cours"
+  ],
+  "2298": [
+    "Autres travaux de terrain en cours"
+  ],
+  "2311": [
+    "Ateliers et usines sur sol propre",
+    "Hangars et bâtiments de production"
+  ],
+  "2312": [
+    "Bâtiments d’élevage sur sol propre",
+    "Granges et hangars agricoles"
+  ],
+  "2313": [
+    "Immeubles de bureaux sur sol propre",
+    "Magasins et entrepôts commerciaux"
+  ],
+  "2314": [
+    "Logements de fonction sur sol propre"
+  ],
+  "2315": [
+    "Immeubles de rapport sur sol propre"
+  ],
+  "2321": [
+    "Ateliers et usines sur sol d’autrui"
+  ],
+  "2322": [
+    "Hangars agricoles sur sol d’autrui"
+  ],
+  "2323": [
+    "Bureaux et commerces sur sol d’autrui"
+  ],
+  "2324": [
+    "Logements de fonction sur sol d’autrui"
+  ],
+  "2325": [
+    "Immeubles de rapport sur sol d’autrui"
+  ],
+  "2331": [
+    "Routes et pistes d’accès"
+  ],
+  "2332": [
+    "Voies ferroviaires"
+  ],
+  "2333": [
+    "Canaux et voies navigables"
+  ],
+  "2334": [
+    "Digues et retenues d’eau"
+  ],
+  "2335": [
+    "Pistes d’aérodrome aménagées"
+  ],
+  "2338": [
+    "Ponts et passerelles"
+  ],
+  "2341": [
+    "Installations techniques intégrées sur sol propre"
+  ],
+  "2342": [
+    "Installations techniques intégrées sur sol d’autrui"
+  ],
+  "2343": [
+    "Réseaux techniques dédiés sur sol propre"
+  ],
+  "2344": [
+    "Réseaux techniques dédiés sur sol d’autrui"
+  ],
+  "2351": [
+    "Réseaux électriques de bureau",
+    "Installations fixes de plomberie",
+    "Climatisation intégrée"
+  ],
+  "2358": [
+    "Cloisons fixes",
+    "Faux plafonds et revêtements",
+    "Câblage fixe des bureaux"
+  ],
+  "237": [
+    "Bâtiments d’exploitation en concession"
+  ],
+  "238": [
+    "Agencements fixes de locaux",
+    "Installations fixes de cuisine",
+    "Aménagements sanitaires fixes"
+  ],
+  "239": [
+    "Bâtiments en construction",
+    "Installations techniques en chantier"
+  ],
   "2411": [
     "Machines de production",
     "Groupes électrogènes",
     "Compresseurs industriels",
     "Pompes industrielles",
     "Engins de chantier",
-    "Chariots élévateurs"
+    "Chariots élévateurs",
+    "Compresseurs et pompes d’atelier",
+    "Presses et machines d’usinage",
+    "Groupes de froid industriel"
   ],
   "2412": [
     "Outillage électrique",
     "Outillage manuel",
     "Appareils de mesure",
-    "Postes à souder"
+    "Postes à souder",
+    "Perceuses et meuleuses d’atelier",
+    "Établis techniques",
+    "Appareils de contrôle et de mesure"
   ],
   "2413": [
     "Caisses et terminaux de vente",
     "Vitrines réfrigérées",
     "Balances commerciales",
-    "Rayonnages commerciaux"
+    "Rayonnages commerciaux",
+    "Comptoirs de vente",
+    "Systèmes de pesage pour commerce"
   ],
   "2414": [
     "Outils de manutention",
-    "Outillage de point de vente"
+    "Outillage de point de vente",
+    "Chariots de manutention commerciale",
+    "Transpalettes commerciaux"
   ],
   "2421": [
     "Tracteurs agricoles",
     "Moissonneuses",
-    "Matériel d’irrigation"
+    "Matériel d’irrigation",
+    "Motoculteurs",
+    "Équipements de traite",
+    "Matériel de récolte"
   ],
   "2422": [
     "Charrues",
     "Semoirs",
-    "Pulvérisateurs"
+    "Pulvérisateurs",
+    "Herses agricoles",
+    "Outils de taille agricole"
+  ],
+  "243": [
+    "Palettes réutilisables identifiables",
+    "Bacs et caisses consignés",
+    "Conteneurs récupérables identifiables"
   ],
   "2441": [
     "Calculatrices",
     "Destructeurs de documents",
-    "Relieuses et plastifieuses"
+    "Relieuses et plastifieuses",
+    "Téléphones fixes et standards",
+    "Machines à affranchir",
+    "Perforateurs et agrafeuses de bureau",
+    "Massicots de bureau"
   ],
   "2442": [
     "Ordinateurs portables",
@@ -206,27 +385,47 @@ const MATERIAL_TYPES: Record<string, readonly string[]> = {
     "Écrans et périphériques",
     "Équipements réseau",
     "Onduleurs",
-    "Tablettes et smartphones"
+    "Tablettes et smartphones",
+    "Stations de travail",
+    "Disques et sauvegardes externes",
+    "Routeurs, commutateurs et points Wi-Fi",
+    "Baies et accessoires réseau",
+    "Stations d’accueil"
   ],
   "2443": [
     "Imprimantes",
     "Photocopieurs",
     "Scanners",
-    "Vidéoprojecteurs"
+    "Vidéoprojecteurs",
+    "Imprimantes multifonctions",
+    "Imprimantes d’étiquettes",
+    "Écrans de projection",
+    "Systèmes de visioconférence"
   ],
   "2444": [
     "Bureaux et tables",
     "Chaises et fauteuils",
     "Armoires et classeurs",
-    "Coffres-forts"
+    "Coffres-forts",
+    "Tables de réunion",
+    "Caissons et tiroirs",
+    "Étagères de rangement",
+    "Banques d’accueil",
+    "Mobilier de salle d’attente",
+    "Bibliothèques de bureau"
   ],
   "2446": [
     "Climatiseurs",
-    "Mobilier et équipements d’immeubles loués"
+    "Mobilier et équipements d’immeubles loués",
+    "Équipements des parties communes louées",
+    "Mobilier mis à disposition des locataires"
   ],
   "2447": [
     "Mobilier de logement",
-    "Électroménager de logement"
+    "Électroménager de logement",
+    "Lits et matelas",
+    "Tables et chaises de logement",
+    "Appareils de cuisine de logement"
   ],
   "2451": [
     "Voitures de service",
@@ -234,26 +433,108 @@ const MATERIAL_TYPES: Record<string, readonly string[]> = {
     "Véhicules utilitaires et pick-up",
     "Camions et tracteurs routiers",
     "Bus et minibus",
-    "Remorques et semi-remorques"
+    "Remorques et semi-remorques",
+    "Berlines et citadines",
+    "Fourgonnettes",
+    "Ambulances et véhicules spécialisés"
   ],
   "2452": [
     "Locomotives",
-    "Wagons"
+    "Wagons",
+    "Engins ferroviaires de maintenance"
   ],
   "2453": [
     "Barges",
-    "Vedettes fluviales"
+    "Vedettes fluviales",
+    "Pirogues motorisées",
+    "Bateaux de transport fluvial"
   ],
   "2454": [
     "Navires",
-    "Bateaux maritimes"
+    "Bateaux maritimes",
+    "Bateaux de service maritime"
   ],
   "2455": [
     "Avions",
-    "Hélicoptères"
+    "Hélicoptères",
+    "Appareils aériens de service"
+  ],
+  "2456": [
+    "Charrettes et voitures hippomobiles"
   ],
   "2458": [
-    "Autres véhicules et équipements de transport"
+    "Autres véhicules et équipements de transport",
+    "Vélos et tricycles de transport",
+    "Engins de transport non routier"
+  ],
+  "2461": [
+    "Bovins ou équidés de trait"
+  ],
+  "2462": [
+    "Cheptel reproducteur"
+  ],
+  "2463": [
+    "Chiens de garde"
+  ],
+  "2465": [
+    "Vergers et plantations pérennes"
+  ],
+  "2468": [
+    "Autres animaux durables d’exploitation"
+  ],
+  "247": [
+    "Aménagements d’équipements techniques",
+    "Protections fixes de machines",
+    "Adaptations d’équipements mobiles"
+  ],
+  "248": [
+    "Réfrigérateurs de cuisine",
+    "Congélateurs de cuisine",
+    "Cuisinières et fours",
+    "Plaques de cuisson",
+    "Fours à micro-ondes",
+    "Fontaines et distributeurs d’eau",
+    "Machines à café",
+    "Bouilloires et chauffe-eau mobiles",
+    "Mixeurs et robots de cuisine",
+    "Balances de cuisine",
+    "Lave-vaisselle",
+    "Tables et chaises de cuisine",
+    "Armoires et étagères de cuisine",
+    "Équipements durables de service de repas",
+    "Aspirateurs et autolaveuses",
+    "Ventilateurs mobiles",
+    "Équipements mobiles de sécurité"
+  ],
+  "2481": [
+    "Tableaux et peintures",
+    "Sculptures",
+    "Objets de collection"
+  ],
+  "2491": [
+    "Machines en cours de fabrication",
+    "Outillage industriel en assemblage"
+  ],
+  "2492": [
+    "Matériel agricole en assemblage"
+  ],
+  "2493": [
+    "Emballages récupérables en fabrication"
+  ],
+  "2494": [
+    "Mobilier de bureau en fabrication"
+  ],
+  "2495": [
+    "Matériel roulant en cours de fabrication"
+  ],
+  "2496": [
+    "Immobilisations agricoles en cours"
+  ],
+  "2497": [
+    "Agencements du matériel en cours"
+  ],
+  "2498": [
+    "Autres équipements en cours de fabrication"
   ]
 };
 
@@ -270,7 +551,7 @@ export function listAssetCategoryOptions(item: AssetCategoryNode): { value: stri
 export function findAssetCategoryPath(value: string) {
   for (const family of FIXED_ASSET_CATEGORY_TREE) {
     for (const group of family.children ?? []) {
-      if (formatAssetCategory(group) === value) return { family, group, item: group };
+      if (listAssetCategoryOptions(group).some((choice) => choice.value === value)) return { family, group, item: group };
       for (const item of group.children ?? []) {
         if (listAssetCategoryOptions(item).some((choice) => choice.value === value)) return { family, group, item };
       }
@@ -282,7 +563,7 @@ export function findAssetCategoryPath(value: string) {
 export function listAssetCategoryChoices(): AssetCategoryChoice[] {
   return FIXED_ASSET_CATEGORY_TREE.flatMap((family) =>
     (family.children ?? []).flatMap((group) => {
-      const items = group.children?.length ? group.children : [group];
+      const items = listAssetCategoryAccounts(group);
       return items.flatMap((item) => listAssetCategoryOptions(item).map((choice) => ({
         value: choice.value,
         label: choice.value,
@@ -291,4 +572,9 @@ export function listAssetCategoryChoices(): AssetCategoryChoice[] {
       })));
     }),
   );
+}
+
+export function listAssetCategoryAccounts(group: AssetCategoryNode) {
+  const children = group.children ?? [];
+  return !children.length || MATERIAL_TYPES[group.code]?.length ? [group, ...children] : children;
 }
