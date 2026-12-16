@@ -39,6 +39,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   );
   const expired = useRef(false);
   const isLogin = pathname === "/login";
+  const assetOnly = typeof token === "string" && sessionRole(token) === "ASSET_MANAGER";
+  const isAssetPage = pathname === "/patrimoine" || pathname.startsWith("/patrimoine/");
 
   useEffect(() => {
     const onExpired = () => { expired.current = true; };
@@ -58,7 +60,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!requiresSession || token === undefined || token === expiredSession) return;
-    if (!isLogin && !token) {
+    if (assetOnly && !isAssetPage) {
+      router.replace("/patrimoine");
+    } else if (!isLogin && !token) {
       const query = new URLSearchParams();
       if (expired.current) {
         query.set("reason", "session-expired");
@@ -75,10 +79,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
           : returnPath(),
       );
     }
-  }, [isLogin, pathname, router, token]);
+  }, [assetOnly, isAssetPage, isLogin, pathname, router, token]);
 
   if (!requiresSession) return children;
-  if (isLogin ? token === null : typeof token === "string") {
+  if ((!assetOnly || isAssetPage) && (isLogin ? token === null : typeof token === "string")) {
     return <Fragment key={typeof token === "string" ? token : "login"}>{children}</Fragment>;
   }
   return (

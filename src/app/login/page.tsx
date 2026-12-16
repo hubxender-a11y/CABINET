@@ -287,6 +287,7 @@ function formatRole(role: string) {
   const labels: Record<string, string> = {
     PLATFORM_SUPER_ADMIN: "Super-administrateur",
     COMPANY_ADMIN: "Administrateur",
+    ASSET_MANAGER: "Gestionnaire du patrimoine",
     MANAGING_PARTNER: "Associé-gérant",
     FINANCE_MANAGER: "Responsable des finances",
     ACCOUNTANT: "Comptable",

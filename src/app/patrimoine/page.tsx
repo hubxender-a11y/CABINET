@@ -817,6 +817,7 @@ export default function PatrimoinePage() {
     if (asset.status === "DISPOSED" || asset.currency !== "USD") continue;
     activeValues.set(asset.currency, (activeValues.get(asset.currency) ?? 0) + Number(asset.netBookValue));
   }
+  const canManageRegistry = ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER", "ASSET_MANAGER"].includes(userRole);
   const canCloseInventory = ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER", "PLATFORM_SUPER_ADMIN"].includes(userRole);
   const effectiveInventoryDate = inventoryDate || today;
   const effectiveInventoryYear = Number(inventoryYear || effectiveInventoryDate.slice(0, 4));
@@ -848,9 +849,7 @@ export default function PatrimoinePage() {
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </button>
-          {["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(
-            userRole,
-          ) && (
+          {canManageRegistry && (
             <button
               type="button"
               onClick={() => {
@@ -941,7 +940,7 @@ export default function PatrimoinePage() {
         <button type="button" role="tab" id="asset-tab-register" aria-selected={activeTab === "register"} aria-controls="asset-panel-register" onClick={() => setActiveTab("register")} className={`asset-tab ${activeTab === "register" ? "is-active" : ""}`}>
           <Building2 className="h-4 w-4" /> Registre <span>{assets.length}</span>
         </button>
-        <button type="button" role="tab" id="asset-tab-new" aria-selected={activeTab === "new"} aria-controls="asset-panel-new" disabled={!(["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole))} onClick={() => { if (!acquisitionYear) setAcquisitionYear(today.slice(0, 4)); if (!inServiceAt) setInServiceAt(today); setActiveTab("new"); }} className={`asset-tab ${activeTab === "new" ? "is-active" : ""}`}>
+        <button type="button" role="tab" id="asset-tab-new" aria-selected={activeTab === "new"} aria-controls="asset-panel-new" disabled={!(canManageRegistry)} onClick={() => { if (!acquisitionYear) setAcquisitionYear(today.slice(0, 4)); if (!inServiceAt) setInServiceAt(today); setActiveTab("new"); }} className={`asset-tab ${activeTab === "new" ? "is-active" : ""}`}>
           <Plus className="h-4 w-4" /> Nouveau matériel
         </button>
         <button type="button" role="tab" id="asset-tab-reports" aria-selected={activeTab === "reports"} aria-controls="asset-panel-reports" onClick={() => setActiveTab("reports")} className={`asset-tab ${activeTab === "reports" ? "is-active" : ""}`}>
@@ -986,7 +985,7 @@ export default function PatrimoinePage() {
             {canCloseInventory && <button type="button" className="asset-annual-close" disabled={!eligibleInventoryAssets.length || inventoryAlreadyClosed || inventorySaving} onClick={() => void closeAnnualInventory()}>{inventorySaving ? "Clôture…" : "Clôturer et archiver"}</button>}</div>
         </div>
         </>}
-        {requestedInventory && <a href="/documents" className="asset-period-secondary">← Retour à Archivage</a>}
+        {requestedInventory && userRole !== "ASSET_MANAGER" && <a href="/documents" className="asset-period-secondary">← Retour à Archivage</a>}
         <div className="asset-annual-register"><div className="asset-annual-register-heading"><div><p className="asset-page-eyebrow">Archives</p><h3>Inventaires clôturés</h3></div><button type="button" onClick={() => void loadInventories()} disabled={inventoriesLoading} className="asset-period-secondary"><RefreshCw className={`h-4 w-4 ${inventoriesLoading ? "animate-spin" : ""}`} /> Actualiser</button></div>
           {inventoriesLoading ? <p className="asset-period-empty">Chargement des clôtures…</p> : inventories.length ? <div className="asset-annual-record-list">{inventories.map((inventory) => <article key={inventory.id} className={closedInventory?.id === inventory.id ? "is-selected" : ""}><button type="button" onClick={() => setSelectedInventory(inventory)}><strong>Immobilisations · {inventory.year}</strong><span>{formatDate(inventory.inventoryDate)} · {inventory.site}</span><small>{inventory.itemCount} bien(s) · clôturé par {inventory.createdByName}</small></button><button type="button" aria-label={`Imprimer l’inventaire ${inventory.year}`} onClick={() => printAnnualInventory(inventory)} className="asset-annual-icon-button"><Printer className="h-4 w-4" /></button></article>)}</div> : <p className="asset-period-empty">Aucune fiche annuelle clôturée.</p>}
           {requestedInventory && !inventoriesLoading && !closedInventory && <p role="status">Inventaire introuvable dans cette entreprise.</p>}
@@ -1091,9 +1090,7 @@ export default function PatrimoinePage() {
       </section>}
 
       {activeTab === "new" &&
-        ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(
-          userRole,
-        ) && (
+        canManageRegistry && (
           <form
             id="asset-panel-new"
             role="tabpanel"
@@ -1385,7 +1382,7 @@ export default function PatrimoinePage() {
                   </button>
                   <button type="button" aria-label={`Plus d’actions pour ${asset.name}`} aria-expanded={activeAssetActions === asset.id} onClick={() => setActiveAssetActions(activeAssetActions === asset.id ? "" : asset.id)} className="mt-1 min-h-11 w-10 shrink-0 text-lg font-bold text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700" title="Plus d’actions"><span aria-hidden="true">⋯</span></button>
                   {activeAssetActions === asset.id && <div className="col-span-2 flex flex-wrap items-center justify-end gap-1 border-t border-slate-100 px-2 py-1">
-                    {["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) && <><button type="button" onClick={() => setEditingAsset(asset)} aria-label={`Modifier ${asset.name}`} title="Modifier" className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700"><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => void deleteAsset(asset)} aria-label={`Supprimer ${asset.name}`} title="Supprimer" className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></>}
+                    {canManageRegistry && <><button type="button" onClick={() => setEditingAsset(asset)} aria-label={`Modifier ${asset.name}`} title="Modifier" className="rounded-lg p-2 text-slate-500 hover:bg-amber-50 hover:text-amber-700"><Pencil className="h-4 w-4" /></button><button type="button" onClick={() => void deleteAsset(asset)} aria-label={`Supprimer ${asset.name}`} title="Supprimer" className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></>}
                     {asset.status !== "DISPOSED" &&
                       [
                         "COMPANY_ADMIN",
@@ -1483,7 +1480,7 @@ export default function PatrimoinePage() {
         )}
       </section>}
 
-      {editingAsset && ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) && (
+      {editingAsset && canManageRegistry && (
         <div role="dialog" aria-modal="true" aria-labelledby="asset-edit-title" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">
           <form key={editingAsset.id} onSubmit={saveAssetEdit} className="my-auto grid w-full max-w-4xl gap-4 rounded-2xl bg-white p-5 shadow-2xl sm:grid-cols-2">
             <div className="sm:col-span-2"><h2 id="asset-edit-title" className="text-lg font-semibold text-slate-900">Modifier le matériel</h2><p className="mt-1 text-sm text-slate-500">{editingAsset.assetNumber} · Les changements sont inscrits au journal d’audit.</p></div>

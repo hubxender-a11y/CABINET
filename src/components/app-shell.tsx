@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { sessionRole } from "@/lib/session";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -260,7 +261,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .then((user) => {
         if (!active) return;
         setUserRole(user.role);
-        if (user.role === "PLATFORM_SUPER_ADMIN") {
+        if (user.role === "PLATFORM_SUPER_ADMIN" || user.role === "ASSET_MANAGER") {
           setUnreadNotifications(0);
           return;
         }
@@ -348,6 +349,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       event.preventDefault();
       firstElement?.focus();
     }
+  }
+
+  const assetSessionToken = typeof window === "undefined" ? null : getSessionToken();
+  if (userRole === "ASSET_MANAGER" || (assetSessionToken && sessionRole(assetSessionToken) === "ASSET_MANAGER")) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b bg-white px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <span className="font-bold text-slate-900">Patrimoine</span>
+            <span className="text-sm text-slate-600">{companyName}</span>
+          </div>
+          <button type="button" onClick={logout} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium">
+            <LogOut className="h-4 w-4" /> Déconnexion
+          </button>
+        </header>
+        <main className="mx-auto max-w-screen-2xl p-3 sm:p-6">{children}</main>
+      </div>
+    );
   }
 
   if (pathname === "/login") {

@@ -12,6 +12,7 @@ type Role =
   | "ACCOUNTANT"
   | "CASHIER"
   | "SALES_MANAGER"
+  | "ASSET_MANAGER"
   | "STOCK_MANAGER"
   | "AUDITOR"
   | "VIEWER";
@@ -32,6 +33,7 @@ const roles: { value: Role; label: string }[] = [
   { value: "ACCOUNTANT", label: "Comptable" },
   { value: "CASHIER", label: "Secrétaire" },
   { value: "SALES_MANAGER", label: "Responsable commercial" },
+  { value: "ASSET_MANAGER", label: "Gestionnaire du patrimoine" },
   { value: "STOCK_MANAGER", label: "Gestionnaire de stock" },
   { value: "AUDITOR", label: "Auditeur" },
   { value: "VIEWER", label: "Lecture seule" },
