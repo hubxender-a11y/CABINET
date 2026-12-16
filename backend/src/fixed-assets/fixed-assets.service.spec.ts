@@ -42,6 +42,7 @@ describe('FixedAssetsService', () => {
     auditLog: { create: jest.fn() },
   };
   const prisma = {
+    company: { findUnique: jest.fn() },
     fixedAsset: { findMany: jest.fn(), findFirst: jest.fn() },
     $transaction: jest.fn(),
   };
@@ -49,6 +50,7 @@ describe('FixedAssetsService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.company.findUnique.mockReset().mockResolvedValue({ legalName: "Autre société", tradeName: null });
     prisma.$transaction.mockImplementation(
       (callback: (tx: typeof transaction) => Promise<unknown>) =>
         callback(transaction),
@@ -96,6 +98,21 @@ describe('FixedAssetsService', () => {
     expect(result[0].netBookValue.toString()).toBe('700');
   });
 
+
+  it('generates the CTRS code using the local, account and padded initial quantity', async () => {
+    prisma.company.findUnique.mockResolvedValue({ legalName: 'Cabinet Transparency SARL', tradeName: null });
+    const dto = {
+      assetNumber: 'MANUAL-IGNORED', name: 'Imprimante', category: '2443 - Imprimantes', locationCode: '014',
+      acquiredAt: '2025-01-15', inServiceAt: '2025-01-15', acquisitionCost: '0', residualValue: '0',
+      usefulLifeMonths: 60, quantity: 3, currency: 'USD' as const,
+    };
+    await service.create(dto, companyId, userId);
+    expect(transaction.fixedAsset.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ companyId, assetNumber: 'CTRS/01/014/2443/03', registryNumber: 1 }),
+    }));
+    await expect(service.create({ ...dto, locationCode: undefined }, companyId, userId)).rejects.toThrow('numéro de local');
+    expect(transaction.fixedAsset.create).toHaveBeenCalledTimes(1);
+  });
 
   it('assigns separate registration numbers to two goods with the same manual code', async () => {
     transaction.$queryRaw.mockResolvedValueOnce([{ lastNumber: 1 }]).mockResolvedValueOnce([{ lastNumber: 2 }]);

@@ -30,10 +30,11 @@ const movementTypes = [
 ] as const;
 
 export class CreateFixedAssetDto {
+  @IsOptional()
   @IsString()
   @MinLength(2)
   @MaxLength(60)
-  assetNumber: string;
+  assetNumber?: string;
 
   @IsString()
   @MinLength(2)

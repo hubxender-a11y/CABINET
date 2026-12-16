@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { buildCtrsAssetCode, isGeneratedCtrsAssetCode, usesCtrsAssetCode } from './asset-code';
 import { parseCalendarDate } from '../calendar-date';
 import { acquisitionConfirmedBy, resolveAssetAcquisition } from './acquisition-year';
 import { PrismaService } from '../database/prisma.service';
@@ -380,10 +381,20 @@ export class FixedAssetsService {
     const residualValue = new Prisma.Decimal(dto.residualValue);
     const { acquiredAt, acquisitionYearOnly } = resolveAssetAcquisition(dto);
     const inServiceAt = new Date(dto.inServiceAt);
-    if (!dto.assetNumber.trim() || !dto.name.trim() || !dto.category.trim()) {
-      throw new BadRequestException(
-        'Le numéro, la désignation et la catégorie du bien sont requis.',
-      );
+    if (!dto.name.trim() || !dto.category.trim()) {
+      throw new BadRequestException('La désignation et la catégorie du bien sont requises.');
+    }
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId }, select: { legalName: true, tradeName: true },
+    });
+    const automatic = usesCtrsAssetCode(company);
+    const assetNumber = automatic
+      ? buildCtrsAssetCode(dto.locationCode, dto.category, dto.quantity ?? 1)
+      : dto.assetNumber?.trim();
+    if (!assetNumber) {
+      throw new BadRequestException(automatic
+        ? 'Renseignez un numéro de local, un compte et une quantité valides pour générer le code du bien.'
+        : 'Le code du bien est requis.');
     }
     if (acquisitionCost.lt(0)) {
       throw new BadRequestException(
@@ -430,7 +441,7 @@ export class FixedAssetsService {
         const asset = await transaction.fixedAsset.create({
           data: {
             companyId,
-            assetNumber: dto.assetNumber.trim(),
+            assetNumber,
             registryNumber: counter.lastNumber,
             name: dto.name.trim(),
             category: dto.category.trim(),
@@ -509,7 +520,13 @@ export class FixedAssetsService {
     if (quantityDelta && asset.status === 'DISPOSED') {
       throw new BadRequestException('La quantité ne peut plus être modifiée après la sortie du patrimoine.');
     }
-    const assetNumber = dto.assetNumber?.trim() ?? asset.assetNumber;
+    let assetNumber = dto.assetNumber?.trim() ?? asset.assetNumber;
+    if (assetNumber !== asset.assetNumber && isGeneratedCtrsAssetCode(asset.assetNumber)) {
+      const company = await this.prisma.company.findUnique({
+        where: { id: companyId }, select: { legalName: true, tradeName: true },
+      });
+      if (usesCtrsAssetCode(company)) assetNumber = asset.assetNumber;
+    }
     const name = dto.name?.trim() ?? asset.name;
     const category = dto.category?.trim() ?? asset.category;
     if (!assetNumber || !name || !category) throw new BadRequestException('Le numéro, la désignation et la catégorie sont requis.');
