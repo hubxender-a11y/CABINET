@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import Image from "next/image";
-import { buildCtrsAssetCode, isGeneratedCtrsAssetCode, usesCtrsAssetCode } from "../../../backend/src/fixed-assets/asset-code";
+import { buildCtrsAssetCode, isGeneratedCtrsAssetCode, usesCtrsAssetCode } from "@/lib/ctrs-asset-code";
 import { useAssetIntake, type AssetIntakeRow, officeKey as intakeOfficeKey } from "@/components/fixed-asset-intake";
 import {
   Archive,
