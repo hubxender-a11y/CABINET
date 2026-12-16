@@ -28,6 +28,7 @@ describe('FixedAssetsService', () => {
     movements: [],
   };
   const transaction = {
+    $queryRaw: jest.fn(),
     fixedAsset: {
       create: jest.fn(),
       findFirst: jest.fn(),
@@ -51,7 +52,8 @@ describe('FixedAssetsService', () => {
       (callback: (tx: typeof transaction) => Promise<unknown>) =>
         callback(transaction),
     );
-    transaction.fixedAsset.create.mockResolvedValue(asset);
+    transaction.$queryRaw.mockReset().mockResolvedValue([{ lastNumber: 1 }]);
+    transaction.fixedAsset.create.mockImplementation(async ({ data }) => ({ ...asset, ...data }));
     transaction.fixedAsset.findFirst.mockResolvedValue(asset);
     transaction.fixedAsset.updateMany.mockResolvedValue({ count: 1 });
     transaction.fixedAssetMovement.create.mockResolvedValue({
@@ -60,7 +62,7 @@ describe('FixedAssetsService', () => {
     });
     transaction.fixedAssetMovement.findFirst.mockResolvedValue(null);
     transaction.auditLog.create.mockResolvedValue({});
-    service = new FixedAssetsService(prisma as never);
+    service = new FixedAssetsService(prisma as never, {} as never);
   });
 
   afterEach(() => {
@@ -93,6 +95,22 @@ describe('FixedAssetsService', () => {
     expect(result[0].netBookValue.toString()).toBe('700');
   });
 
+
+  it('assigns separate registration numbers to two goods with the same manual code', async () => {
+    transaction.$queryRaw.mockResolvedValueOnce([{ lastNumber: 1 }]).mockResolvedValueOnce([{ lastNumber: 2 }]);
+    const dto = {
+      assetNumber: 'MAT-SHARED', name: 'Chaise', category: 'Mobilier',
+      acquiredAt: '2025-01-15', inServiceAt: '2025-01-15',
+      acquisitionCost: '0', residualValue: '0', usefulLifeMonths: 60, currency: 'USD' as const,
+    };
+    await service.create(dto, companyId, userId);
+    await service.create({ ...dto, name: 'Autre chaise' }, companyId, userId);
+    expect(transaction.fixedAsset.create).toHaveBeenNthCalledWith(1,
+      { data: expect.objectContaining({ companyId, assetNumber: dto.assetNumber, registryNumber: 1 }) });
+    expect(transaction.fixedAsset.create).toHaveBeenNthCalledWith(2,
+      { data: expect.objectContaining({ companyId, assetNumber: dto.assetNumber, registryNumber: 2 }) });
+    expect(transaction.$queryRaw.mock.calls.every((args) => args[1] === companyId)).toBe(true);
+  });
 
   it('records an asset with zero acquisition cost and zero residual value', async () => {
     await service.create({
@@ -156,9 +174,11 @@ describe('FixedAssetsService', () => {
       data: {
         companyId,
         assetNumber: 'MAT-001',
+        registryNumber: 1,
         name: 'Ordinateur',
         category: 'Informatique',
         serialNumber: null,
+        acquisitionYearOnly: null,
         acquiredAt: new Date('2025-01-15T00:00:00.000Z'),
         inServiceAt: new Date('2025-01-15T00:00:00.000Z'),
         acquisitionCost: new Prisma.Decimal('1200.00'),
@@ -172,6 +192,8 @@ describe('FixedAssetsService', () => {
         currency: 'USD',
         assignedTo: null,
         location: null,
+        locationCode: null,
+        physicalCondition: null,
         notes: null,
       },
     });
@@ -194,6 +216,7 @@ describe('FixedAssetsService', () => {
         details: {
           assetId,
           assetNumber: 'MAT-001',
+          registryNumber: 1,
           acquisitionCost: '1200',
           currency: 'USD',
           quantity: 1,

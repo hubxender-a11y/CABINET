@@ -333,7 +333,7 @@ export class FixedAssetsService {
     const assets = await this.prisma.fixedAsset.findMany({
       where: { companyId },
       select: {
-        id: true, companyId: true, assetNumber: true, name: true, category: true,
+        id: true, companyId: true, assetNumber: true, registryNumber: true, name: true, category: true,
         serialNumber: true, acquiredAt: true, acquisitionYearOnly: true, inServiceAt: true, acquisitionCost: true,
         residualValue: true, usefulLifeMonths: true, originalQuantity: true, quantity: true,
         currency: true, status: true, assignedTo: true, location: true, locationCode: true, physicalCondition: true, notes: true,
@@ -420,10 +420,18 @@ export class FixedAssetsService {
 
     try {
       return await this.prisma.$transaction(async (transaction) => {
+        const [counter] = await transaction.$queryRaw<{ lastNumber: number }[]>`
+          INSERT INTO "FixedAssetRegistryCounter" ("companyId", "lastNumber")
+          VALUES (${companyId}::uuid, 1)
+          ON CONFLICT ("companyId") DO UPDATE
+          SET "lastNumber" = "FixedAssetRegistryCounter"."lastNumber" + 1
+          RETURNING "lastNumber"
+        `;
         const asset = await transaction.fixedAsset.create({
           data: {
             companyId,
             assetNumber: dto.assetNumber.trim(),
+            registryNumber: counter.lastNumber,
             name: dto.name.trim(),
             category: dto.category.trim(),
             serialNumber: dto.serialNumber?.trim() || null,
@@ -465,6 +473,7 @@ export class FixedAssetsService {
             details: {
               assetId: asset.id,
               assetNumber: asset.assetNumber,
+              registryNumber: asset.registryNumber,
               acquisitionCost: acquisitionCost.toString(),
               currency: asset.currency,
               quantity: dto.quantity ?? 1,
@@ -480,7 +489,7 @@ export class FixedAssetsService {
         error.code === 'P2002'
       ) {
         throw new ConflictException(
-          'Ce numéro d’inventaire est déjà attribué à un bien du cabinet.',
+          'Impossible d’attribuer le numéro d’enregistrement automatique. Réessayez.',
         );
       }
       throw error;
@@ -516,43 +525,38 @@ export class FixedAssetsService {
       if (!data.length || data.length > 2 * 1024 * 1024 || data.toString('base64').replace(/=+$/, '') !== dto.photoBase64.replace(/=+$/, '') || (!isPng && !isJpeg)) throw new BadRequestException('Choisissez une photo JPG ou PNG valide de 2 Mo maximum.');
       photoData = new Uint8Array(data);
     } else if (dto.removePhoto) photoData = null;
-    try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const updated = await transaction.fixedAsset.update({
-          where: { id: asset.id },
-          data: {
-            assetNumber, name, category,
-            serialNumber: dto.serialNumber === undefined ? asset.serialNumber : dto.serialNumber?.trim() || null,
-            acquiredAt, acquisitionYearOnly, inServiceAt, acquisitionCost, residualValue,
-            usefulLifeMonths: dto.usefulLifeMonths ?? asset.usefulLifeMonths,
-            currency: dto.currency ?? asset.currency,
-            assignedTo: dto.assignedTo === undefined ? asset.assignedTo : dto.assignedTo?.trim() || null,
-            location: dto.location === undefined ? asset.location : dto.location?.trim() || null,
-            locationCode: dto.locationCode === undefined ? (dto.location !== undefined && (dto.location?.trim() || null) !== asset.location ? null : asset.locationCode) : dto.locationCode?.trim() || null,
-            physicalCondition: dto.physicalCondition === undefined ? asset.physicalCondition : dto.physicalCondition,
-            notes: dto.notes === undefined ? asset.notes : dto.notes?.trim() || null,
-            ...(photoData !== undefined ? { photoData, photoMimeType: photoData ? dto.photoMimeType! : null, photoSize: photoData?.length ?? null } : {}),
-          },
-          select: { id: true, assetNumber: true, name: true, category: true, photoSize: true },
-        });
-        if (acquisitionChanged) await transaction.fixedAssetMovement.updateMany({ where: { companyId, assetId: asset.id, movementType: 'ACQUISITION' }, data: { movementDate: acquiredAt } });
-        await transaction.auditLog.create({
-          data: {
-            companyId, userId, action: 'FIXED_ASSET_UPDATED',
-            details: {
-              assetId: asset.id,
-              before: { assetNumber: asset.assetNumber, name: asset.name, category: asset.category, acquisitionCost: asset.acquisitionCost.toString(), currency: asset.currency },
-              after: { assetNumber: updated.assetNumber, name: updated.name, category: updated.category, acquisitionCost: acquisitionCost.toString(), currency: dto.currency ?? asset.currency, photoUpdated: Boolean(dto.photoBase64 || dto.removePhoto) },
-            },
-          },
-        });
-        const { photoSize, ...details } = updated;
-        return { ...details, hasPhoto: photoSize !== null };
+    return this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.fixedAsset.update({
+        where: { id: asset.id },
+        data: {
+          assetNumber, name, category,
+          serialNumber: dto.serialNumber === undefined ? asset.serialNumber : dto.serialNumber?.trim() || null,
+          acquiredAt, acquisitionYearOnly, inServiceAt, acquisitionCost, residualValue,
+          usefulLifeMonths: dto.usefulLifeMonths ?? asset.usefulLifeMonths,
+          currency: dto.currency ?? asset.currency,
+          assignedTo: dto.assignedTo === undefined ? asset.assignedTo : dto.assignedTo?.trim() || null,
+          location: dto.location === undefined ? asset.location : dto.location?.trim() || null,
+          locationCode: dto.locationCode === undefined ? (dto.location !== undefined && (dto.location?.trim() || null) !== asset.location ? null : asset.locationCode) : dto.locationCode?.trim() || null,
+          physicalCondition: dto.physicalCondition === undefined ? asset.physicalCondition : dto.physicalCondition,
+          notes: dto.notes === undefined ? asset.notes : dto.notes?.trim() || null,
+          ...(photoData !== undefined ? { photoData, photoMimeType: photoData ? dto.photoMimeType! : null, photoSize: photoData?.length ?? null } : {}),
+        },
+        select: { id: true, assetNumber: true, name: true, category: true, photoSize: true },
       });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('Ce numéro d’inventaire est déjà attribué à un bien de la société.');
-      throw error;
-    }
+      if (acquisitionChanged) await transaction.fixedAssetMovement.updateMany({ where: { companyId, assetId: asset.id, movementType: 'ACQUISITION' }, data: { movementDate: acquiredAt } });
+      await transaction.auditLog.create({
+        data: {
+          companyId, userId, action: 'FIXED_ASSET_UPDATED',
+          details: {
+            assetId: asset.id,
+            before: { assetNumber: asset.assetNumber, name: asset.name, category: asset.category, acquisitionCost: asset.acquisitionCost.toString(), currency: asset.currency },
+            after: { assetNumber: updated.assetNumber, name: updated.name, category: updated.category, acquisitionCost: acquisitionCost.toString(), currency: dto.currency ?? asset.currency, photoUpdated: Boolean(dto.photoBase64 || dto.removePhoto) },
+          },
+        },
+      });
+      const { photoSize, ...details } = updated;
+      return { ...details, hasPhoto: photoSize !== null };
+    });
   }
 
   async getPhoto(id: string, companyId: string) {

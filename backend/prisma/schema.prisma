@@ -104,6 +104,7 @@ model Company {
   customers             Customer[]
   customerDocuments     CustomerDocument[]
   fixedAssets           FixedAsset[]
+  fixedAssetRegistryCounter FixedAssetRegistryCounter?
   fixedAssetMovements   FixedAssetMovement[]
   fixedAssetInventories FixedAssetInventory[]
   archiveDocuments      ArchiveDocument[]
@@ -345,10 +346,17 @@ model StockMovement {
   @@index([productId, createdAt])
 }
 
+model FixedAssetRegistryCounter {
+  companyId String @id @db.Uuid
+  lastNumber Int
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
 model FixedAsset {
   id               String               @id @default(uuid()) @db.Uuid
   companyId        String               @db.Uuid
   assetNumber      String
+  registryNumber   Int?
   name             String
   category         String
   serialNumber     String?
@@ -375,7 +383,8 @@ model FixedAsset {
   company          Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
   movements        FixedAssetMovement[]
 
-  @@unique([companyId, assetNumber])
+  @@unique([companyId, registryNumber])
+  @@index([companyId, assetNumber])
   @@index([companyId, status, name])
 }
 
