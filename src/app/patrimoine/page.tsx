@@ -53,6 +53,7 @@ type AssetMovement = {
 type FixedAsset = {
   id: string;
   assetNumber: string;
+  registryNumber?: number | null;
   name: string;
   category: string;
   serialNumber: string | null;
@@ -275,7 +276,6 @@ export default function PatrimoinePage() {
   const [category, setCategory] = useState("");
   const [categoryFamily, setCategoryFamily] = useState("");
   const [categoryGroup, setCategoryGroup] = useState("");
-  const [serialNumber, setSerialNumber] = useState("");
   const [acquisitionYear, setAcquisitionYear] = useState("");
   const [inServiceAt, setInServiceAt] = useState("");
   const [acquisitionCost, setAcquisitionCost] = useState("0");
@@ -410,7 +410,6 @@ export default function PatrimoinePage() {
         usefulLifeMonths: Number(usefulLifeMonths),
         quantity: Number(assetQuantity),
         currency: "USD",
-        ...(serialNumber.trim() ? { serialNumber: serialNumber.trim() } : {}),
         ...(assignedTo.trim() ? { assignedTo: assignedTo.trim() } : {}),
         ...(location.trim() ? { location: location.trim() } : {}),
         ...(String(formData.get("locationCode") ?? "").trim() ? { locationCode: String(formData.get("locationCode")).trim() } : {}),
@@ -428,7 +427,7 @@ export default function PatrimoinePage() {
         payload.photoBase64 = base64;
         payload.photoMimeType = photo.type;
       }
-      const created = await apiRequest<Pick<FixedAsset, "assetNumber" | "location">>("/fixed-assets", {
+      const created = await apiRequest<Pick<FixedAsset, "assetNumber" | "registryNumber" | "location">>("/fixed-assets", {
         method: "POST",
         body: JSON.stringify(payload),
       });
@@ -437,12 +436,11 @@ export default function PatrimoinePage() {
       setCategory("");
       setCategoryFamily("");
       setCategoryGroup("");
-      setSerialNumber("");
       setAcquisitionCost("0");
       setResidualValue("0");
       setUsefulLifeMonths("60");
       setAssetQuantity("1");
-      setAssetSearch(created.assetNumber);
+      setAssetSearch(created.registryNumber == null ? created.assetNumber : `#${created.registryNumber}`);
       setAssetCategoryFamily("");
       setAssetCategoryFilter("");
       setAssetStatus("");
@@ -452,7 +450,7 @@ export default function PatrimoinePage() {
       setLocation("");
       setNotes("");
       setActiveTab("register");
-      setMessage("Le bien a été ajouté au registre patrimonial.");
+      setMessage(created.registryNumber == null ? "Le bien a été ajouté au registre patrimonial." : `Bien n° ${created.registryNumber} ajouté au registre.`);
       await loadAssets();
     } catch (requestError) {
       setError(
@@ -477,7 +475,7 @@ export default function PatrimoinePage() {
         assetNumber: String(formData.get("assetNumber") ?? "").trim(),
         name: String(formData.get("name") ?? "").trim(),
         category: String(formData.get("category") ?? "").trim(),
-        serialNumber: String(formData.get("serialNumber") ?? "").trim(),
+        ...(formData.has("serialNumber") ? { serialNumber: String(formData.get("serialNumber") ?? "").trim() } : {}),
         acquisitionYear: Number(formData.get("acquisitionYear")),
         inServiceAt: String(formData.get("inServiceAt") ?? ""),
         ...(String(formData.get("acquisitionCost") ?? "").trim() ? { acquisitionCost: String(formData.get("acquisitionCost")).trim() } : {}),
@@ -755,8 +753,10 @@ export default function PatrimoinePage() {
       ? !findAssetCategoryPath(asset.category)
       : findAssetCategoryPath(asset.category)?.family.code === assetCategoryFamily)) &&
     (!assetCategoryFilter || asset.category === assetCategoryFilter) &&
-    [asset.assetNumber, asset.name, asset.category, asset.serialNumber, asset.assignedTo, asset.location]
-      .join(" ").toLocaleLowerCase("fr").includes(search),
+    (/^#\d+$/.test(search)
+      ? String(asset.registryNumber ?? "") === search.slice(1)
+      : [asset.assetNumber, asset.registryNumber, asset.name, asset.category, asset.serialNumber, asset.assignedTo, asset.location]
+        .join(" ").toLocaleLowerCase("fr").includes(search)),
   );
   const [landlordView, setLandlordView] = useState(false);
   const intakeCompany = printCompany?.id && /^cabinet transparency$/i.test(companyDisplayName(printCompany).trim()) && ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) ? printCompany.id : "";
@@ -801,7 +801,7 @@ export default function PatrimoinePage() {
     .filter(draft => [draft.name, draft.code, draft.location].join(" ").toLocaleLowerCase("fr").includes(search));
   const displayedDrafts = officeView.mode === "office" ? matchingDrafts.filter(draft => assetOfficeKey(draft.location) === officeView.key) : matchingDrafts;
   const assetOffices = groupAssetOffices([...(showLandlord ? [] : visibleAssets), ...matchingDrafts]);
-  const completeDraft = (draft: AssetIntakeRow) => { setAssetNumber(draft.code); setName(draft.name); setLocation(draft.office); setCategory(""); setCategoryFamily(""); setCategoryGroup(""); setSerialNumber(""); setAssignedTo(""); setNotes(""); setAcquisitionYear(""); setInServiceAt(""); setAcquisitionCost("0"); setResidualValue("0"); setUsefulLifeMonths("60"); setAssetQuantity("1"); setActiveTab("new"); };
+  const completeDraft = (draft: AssetIntakeRow) => { setAssetNumber(draft.code); setName(draft.name); setLocation(draft.office); setCategory(""); setCategoryFamily(""); setCategoryGroup(""); setAssignedTo(""); setNotes(""); setAcquisitionYear(""); setInServiceAt(""); setAcquisitionCost("0"); setResidualValue("0"); setUsefulLifeMonths("60"); setAssetQuantity("1"); setActiveTab("new"); };
   const filtersForPrint = [assetSearch.trim() && "Recherche : " + assetSearch.trim(), assetCategoryFamily && "Famille : " + (assetCategoryFamily === "legacy" ? "Anciennes catégories" : assetCategoryFamily), assetCategoryFilter && "Catégorie : " + assetCategoryFilter, assetStatus && "Statut : " + statusLabel(assetStatus)].filter(Boolean).join(" · ");
   const displayedAssets = showLandlord ? [] : officeView.mode === "office" ? visibleAssets.filter((asset) => assetOfficeKey(asset.location) === officeView.key) : visibleAssets;
   const printAssets = officeAssetsForPrint(displayedAssets, officeView.mode === "office" ? officeView.key : undefined);
@@ -963,7 +963,7 @@ export default function PatrimoinePage() {
           <label>Exercice<input type="number" min="2000" max="2100" value={inventoryYear || today.slice(0, 4)} onChange={(event) => { setInventoryYear(event.target.value); setInventoryError(""); }} /></label>
           <label>Date du comptage<input type="date" value={effectiveInventoryDate} max={today || undefined} onChange={(event) => { setInventoryDate(event.target.value); setInventoryYear(event.target.value.slice(0, 4)); setInventoryError(""); }} /></label>
           <label className="asset-annual-site">Site / local inventorié<input maxLength={120} value={inventorySite} onChange={(event) => setInventorySite(event.target.value)} placeholder="Ex. Siège social · local comptabilité" /></label>
-          <label className="asset-annual-note">Note de clôture <span>(facultatif)</span><input maxLength={500} value={inventoryNote} onChange={(event) => setInventoryNote(event.target.value)} placeholder="Écarts, biens manquants ou réserves" /></label>
+          <label className="asset-annual-note">Observation de clôture <span>(facultatif)</span><input maxLength={500} value={inventoryNote} onChange={(event) => setInventoryNote(event.target.value)} placeholder="Écarts, biens manquants ou réserves" /></label>
         </div>
         {inventoryAlreadyClosed && <p className="asset-annual-locked"><Archive className="h-4 w-4" /> L’inventaire {effectiveInventoryYear} est clôturé et conservé en lecture seule dans Archivage.</p>}
         <div className="asset-annual-table-wrap" role="region" aria-label="Tableau du comptage annuel" tabIndex={0}>
@@ -1058,7 +1058,7 @@ export default function PatrimoinePage() {
               {periodReport.movements.length ? (
                 <div className="overflow-x-auto">
                   <table className="asset-period-table">
-                    <thead><tr><th>Date</th><th>N° inventaire</th><th>Matériel</th><th>Événement</th><th>Note</th></tr></thead>
+                    <thead><tr><th>Date</th><th>N° inventaire</th><th>Matériel</th><th>Événement</th><th>Observation</th></tr></thead>
                     <tbody>{periodReport.movements.map((movement) => (
                       <tr key={movement.id}>
                         <td>{formatDate(movement.date)}</td>
@@ -1076,7 +1076,7 @@ export default function PatrimoinePage() {
               Note pour l’Associé-Gérant
               <textarea maxLength={1000} required rows={3} value={periodNote} onChange={(event) => setPeriodNote(event.target.value)} placeholder="Ex. Deux ordinateurs nécessitent un entretien préventif…" />
             </label>
-            <p className="asset-period-print-note"><strong>Note :</strong> {periodNote.trim() || "Aucune note ajoutée."}</p>
+            <p className="asset-period-print-note"><strong>Observation :</strong> {periodNote.trim() || "Aucune observation ajoutée."}</p>
             <div className="asset-period-actions asset-period-screen-only">
               <button type="button" onClick={printPeriodReport} disabled={!periodReport} className="asset-period-secondary"><Printer className="h-4 w-4" /> Imprimer l’état</button>
               { ["COMPANY_ADMIN", "FINANCE_MANAGER", "ACCOUNTANT", "CASHIER"].includes(userRole) && (
@@ -1103,6 +1103,10 @@ export default function PatrimoinePage() {
             </h2>
             <p className="sm:col-span-2 xl:col-span-4 text-xs text-slate-600">Pour le registre officiel, renseignez le code du bien, la désignation, le compte, l’année d’acquisition et la date de mise en service. Les montants peuvent rester à zéro.</p>
 
+            <div className="space-y-2 text-sm font-medium text-slate-700">
+              <div>N° d’enregistrement</div>
+              <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-slate-600">Attribué automatiquement</p>
+            </div>
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Code du bien
               <input
@@ -1114,6 +1118,7 @@ export default function PatrimoinePage() {
                 placeholder="Ex. MAT-2026-001"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
               />
+              <span className="block text-xs font-normal text-slate-500">Ce code peut être utilisé sur plusieurs biens.</span>
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Désignation
@@ -1153,15 +1158,6 @@ export default function PatrimoinePage() {
                 ) : <div className="flex items-end"><p className="w-full rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">{category ? `Compte sélectionné : ${category}` : "Sélectionnez une sous-catégorie."}</p></div>}
               </div>
             </fieldset>
-            <label className="space-y-2 text-sm font-medium text-slate-700">
-              Numéro de série
-              <input
-                maxLength={120}
-                value={serialNumber}
-                onChange={(event) => setSerialNumber(event.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
-              />
-            </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
               Année d’acquisition
               <input required type="number" inputMode="numeric" min="1000" max={today ? Number(today.slice(0, 4)) : undefined} step="1" value={acquisitionYear} onChange={event => setAcquisitionYear(event.target.value)} placeholder="Ex. 2022" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
@@ -1374,7 +1370,7 @@ export default function PatrimoinePage() {
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-[11px] font-semibold text-white" aria-hidden="true">{asset.name.slice(0, 2).toLocaleUpperCase("fr")}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold leading-5 text-slate-900" title={asset.name}>{asset.name}</span>
-                        <span className="block truncate text-xs leading-4 text-slate-600">N° {asset.assetNumber}</span>
+                        <span className="block truncate text-xs leading-4 text-slate-600">{asset.registryNumber == null ? "" : `N° ${asset.registryNumber} · `}Code : {asset.assetNumber}</span>
                       </span>
                       <span className="shrink-0 rounded-md bg-blue-50 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-blue-900">Qté {asset.quantity}</span>
                     </span>
@@ -1483,11 +1479,11 @@ export default function PatrimoinePage() {
       {editingAsset && canManageRegistry && (
         <div role="dialog" aria-modal="true" aria-labelledby="asset-edit-title" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4">
           <form key={editingAsset.id} onSubmit={saveAssetEdit} className="my-auto grid w-full max-w-4xl gap-4 rounded-2xl bg-white p-5 shadow-2xl sm:grid-cols-2">
-            <div className="sm:col-span-2"><h2 id="asset-edit-title" className="text-lg font-semibold text-slate-900">Modifier le matériel</h2><p className="mt-1 text-sm text-slate-500">{editingAsset.assetNumber} · Les changements sont inscrits au journal d’audit.</p></div>
+            <div className="sm:col-span-2"><h2 id="asset-edit-title" className="text-lg font-semibold text-slate-900">Modifier le matériel</h2><p className="mt-1 text-sm text-slate-500">{editingAsset.registryNumber == null ? "" : `N° ${editingAsset.registryNumber} · `}{editingAsset.assetNumber} · Les changements sont inscrits au journal d’audit.</p></div>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Code du bien<input required minLength={2} maxLength={60} name="assetNumber" defaultValue={editingAsset.assetNumber} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Désignation<input required minLength={2} maxLength={180} name="name" defaultValue={editingAsset.name} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Catégorisation<input required minLength={2} maxLength={80} name="category" defaultValue={editingAsset.category} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">N° de série<input maxLength={120} name="serialNumber" defaultValue={editingAsset.serialNumber ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">N° de série fabricant<input maxLength={120} name="serialNumber" defaultValue={editingAsset.serialNumber ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Affecté à<input maxLength={160} name="assignedTo" defaultValue={editingAsset.assignedTo ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Nom du local<input maxLength={160} name="location" defaultValue={editingAsset.location ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Numéro du local<input maxLength={40} name="locationCode" inputMode="numeric" pattern="[0-9]+" defaultValue={editingAsset.locationCode ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
@@ -1498,7 +1494,7 @@ export default function PatrimoinePage() {
             <label className="grid gap-1 text-sm font-medium text-slate-700">Valeur résiduelle<input type="number" min="0" step="0.01" name="residualValue" disabled={editingAsset.currency !== "USD"} defaultValue={editingAsset.currency === "USD" ? editingAsset.residualValue : ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Durée d’utilisation (mois)<input required type="number" min="12" max="600" step="1" name="usefulLifeMonths" defaultValue={editingAsset.usefulLifeMonths} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Devise<input readOnly value={editingAsset.currency === "USD" ? "USD" : "Devise historique (montants conservés)"} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Notes<textarea maxLength={1000} rows={3} name="notes" defaultValue={editingAsset.notes ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Observation<textarea maxLength={1000} rows={3} name="notes" defaultValue={editingAsset.notes ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Photo du matériel · JPG ou PNG, 2 Mo max<input type="file" name="photo" accept="image/jpeg,image/png" className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />{editingAsset.hasPhoto && <span className="text-xs text-slate-500">Une photo est déjà enregistrée. La nouvelle la remplacera.</span>}</label>
             {editingAsset.hasPhoto && <label className="flex items-center gap-2 text-sm text-slate-600 sm:col-span-2"><input type="checkbox" name="removePhoto" /> Supprimer la photo actuelle</label>}
             <div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={() => setEditingAsset(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm">Annuler</button><button type="submit" disabled={saving} className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">{saving ? "Enregistrement…" : "Enregistrer les modifications"}</button></div>
@@ -1511,9 +1507,9 @@ export default function PatrimoinePage() {
           <div className="flex items-start justify-between border-b border-slate-100 p-5"><div><p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Fiche du matériel</p><h2 id="asset-details-title" className="mt-1 text-xl font-semibold text-slate-900">{detailsAsset.name}</h2><p className="mt-1 text-sm text-slate-500">{detailsAsset.assetNumber} · {detailsAsset.category}</p></div><button type="button" onClick={() => setDetailsAsset(null)} className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">Fermer</button></div>
           <div className="grid gap-5 p-5 md:grid-cols-[220px_1fr]">
             <div className="flex min-h-44 items-center justify-center overflow-hidden rounded-xl bg-slate-100">{detailPhoto?.assetId === detailsAsset.id ? <Image src={detailPhoto.url} alt={`Photo de ${detailsAsset.name}`} width={640} height={480} unoptimized className="h-full max-h-64 w-full object-cover" /> : <div className="p-6 text-center text-sm text-slate-500"><ImagePlus className="mx-auto mb-2 h-7 w-7 text-slate-400" />{detailsAsset.hasPhoto ? "Chargement de la photo…" : "Aucune photo enregistrée"}</div>}</div>
-            <dl className="grid content-start gap-x-4 gap-y-3 sm:grid-cols-2">{[["Statut", statusLabel(detailsAsset.status)], ["État physique", physicalConditionLabel(detailsAsset.physicalCondition)], ["Code du local", detailsAsset.locationCode || "—"], ["Quantité restante", `${detailsAsset.quantity} unité(s)`], ["Quantité initiale", `${detailsAsset.originalQuantity} unité(s)`], ["Quantité diminuée", `${Math.max(0, detailsAsset.originalQuantity - detailsAsset.quantity)} unité(s)`], ["N° de série", detailsAsset.serialNumber || "—"], ["Affecté à", detailsAsset.assignedTo || "Non affecté"], ["Lieu", detailsAsset.location || "Non précisé"], ["Acquisition", formatAcquiredAt(detailsAsset)], ["Mise en service", formatDate(detailsAsset.inServiceAt)], ["Coût d’acquisition", formatAmount(detailsAsset.acquisitionCost, detailsAsset.currency)], ["Amortissement estimé", formatAmount(detailsAsset.accumulatedDepreciation, detailsAsset.currency)], ["Valeur nette indicative", formatAmount(detailsAsset.netBookValue, detailsAsset.currency)], ["Durée prévue", `${detailsAsset.usefulLifeMonths} mois`]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-sm font-medium text-slate-800">{value}</dd></div>)}</dl>
+            <dl className="grid content-start gap-x-4 gap-y-3 sm:grid-cols-2">{[["Statut", statusLabel(detailsAsset.status)], ["État physique", physicalConditionLabel(detailsAsset.physicalCondition)], ["Code du local", detailsAsset.locationCode || "—"], ["Quantité restante", `${detailsAsset.quantity} unité(s)`], ["Quantité initiale", `${detailsAsset.originalQuantity} unité(s)`], ["Quantité diminuée", `${Math.max(0, detailsAsset.originalQuantity - detailsAsset.quantity)} unité(s)`], ["N° d’enregistrement", detailsAsset.registryNumber ?? "—"], ["N° de série fabricant", detailsAsset.serialNumber || "—"], ["Affecté à", detailsAsset.assignedTo || "Non affecté"], ["Lieu", detailsAsset.location || "Non précisé"], ["Acquisition", formatAcquiredAt(detailsAsset)], ["Mise en service", formatDate(detailsAsset.inServiceAt)], ["Coût d’acquisition", formatAmount(detailsAsset.acquisitionCost, detailsAsset.currency)], ["Amortissement estimé", formatAmount(detailsAsset.accumulatedDepreciation, detailsAsset.currency)], ["Valeur nette indicative", formatAmount(detailsAsset.netBookValue, detailsAsset.currency)], ["Durée prévue", `${detailsAsset.usefulLifeMonths} mois`]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-sm font-medium text-slate-800">{value}</dd></div>)}</dl>
           </div>
-          {detailsAsset.notes && <div className="border-t border-slate-100 px-5 py-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Notes</h3><p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{detailsAsset.notes}</p></div>}
+          {detailsAsset.notes && <div className="border-t border-slate-100 px-5 py-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Observation</h3><p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{detailsAsset.notes}</p></div>}
           {detailsAsset.movements.length > 0 && <div className="border-t border-slate-100 px-5 py-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Derniers mouvements</h3><ul className="mt-2 space-y-2">{detailsAsset.movements.slice(0, 5).map((movement) => <li key={movement.id} className="flex justify-between gap-3 text-xs text-slate-600"><span>{movementTypeLabel(movement.movementType)}{movement.quantityDelta ? ` · ${movement.quantityDelta > 0 ? "+" : ""}${movement.quantityDelta} unité(s)` : ""}{movement.description ? ` · ${movement.description}` : ""}</span><span>{movement.movementType === "ACQUISITION" && detailsAsset.acquisitionYearOnly ? inventoryAcquisitionYear(movement.movementDate) : formatDate(movement.movementDate)}</span></li>)}</ul></div>}
         </section>
       </div>}
@@ -1637,7 +1633,7 @@ export default function PatrimoinePage() {
           return <section className="asset-annual-print-page" key={site}>
             <DocumentLetterhead />
             <div className="asset-annual-print-title"><h1>{inventorySheetTitle(annualPrintInventory.year)}</h1><div><span><strong>Local :</strong> {inventoryLocalNumber(siteItems)}</span><span><strong>Nom du local :</strong> {site}</span></div></div>
-            {annualPrintInventory.note && <p className="asset-annual-print-note"><strong>Note de clôture :</strong> {annualPrintInventory.note}</p>}
+            {annualPrintInventory.note && <p className="asset-annual-print-note"><strong>Observation de clôture :</strong> {annualPrintInventory.note}</p>}
             <table className="asset-annual-print-table"><colgroup>{layout.columns.map((width,index) => <col key={index} style={{width: width + "%"}} />)}</colgroup><thead><tr><th>N°</th><th>Désignation de l’article</th><th className="asset-annual-inline">Code du bien</th><th>Quantité</th><th>État</th><th className="asset-annual-inline">Année d’acquisition</th><th className="asset-annual-inline">Valeur (USD)</th><th>Observation</th></tr></thead><tbody>
               {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td className="asset-annual-inline asset-annual-mono" style={{fontSize: inventoryOneLineSize(item.assetNumber, layout.code, 8)}}>{item.assetNumber}</td><td>{item.quantity}</td><td>({inventoryConditionCode(item.condition)}) {item.conditionLabel}</td><td className="asset-annual-inline asset-annual-year">{inventoryAcquisitionYear(item.acquiredAt,item.acquisitionYear)}</td><td className="asset-annual-inline asset-annual-mono asset-annual-value" style={{fontSize: inventoryOneLineSize(inventoryUsdValue(item.value,item.currency), layout.value, 7.5)}}>{inventoryUsdValue(item.value,item.currency)}</td><td className="asset-annual-print-observation">{shortInventoryObservation(item.observation)}</td></tr>)}
             </tbody></table>
