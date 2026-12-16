@@ -13,6 +13,7 @@ import { IS_PUBLIC_KEY } from './public.decorator';
 import { PrismaService } from '../database/prisma.service';
 import { isGlobalManagingPartnerRouteAllowed, isManagingPartnerRouteAllowed } from './managing-partner-access.guard';
 import { UserRole } from '@prisma/client';
+import { isAssetManagerRouteAllowed } from './asset-manager-access';
 import { setRequestCompanyId } from '../database/company-context';
 
 @Injectable()
@@ -122,6 +123,13 @@ export class JwtAuthGuard implements CanActivate {
         : membership!.role,
       platformAdmin: user.isPlatformAdmin,
     };
+    if (
+      !user.isPlatformAdmin &&
+      membership!.role === UserRole.ASSET_MANAGER &&
+      !isAssetManagerRouteAllowed(context.getClass().name, context.getHandler().name)
+    ) {
+      throw new ForbiddenException("Ce rôle est limité au portail Patrimoine.");
+    }
     if (
       !user.isPlatformAdmin &&
       membership!.role === UserRole.MANAGING_PARTNER &&

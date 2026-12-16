@@ -98,7 +98,7 @@ export class FixedAssetsController {
   }
 
   @Post()
-  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER)
+  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER, UserRole.ASSET_MANAGER)
   create(
     @Body() dto: CreateFixedAssetDto,
     @Req() request: AuthenticatedRequest,
@@ -122,7 +122,7 @@ export class FixedAssetsController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER)
+  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER, UserRole.ASSET_MANAGER)
   update(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateFixedAssetDto,
@@ -137,7 +137,7 @@ export class FixedAssetsController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER)
+  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER, UserRole.ASSET_MANAGER)
   remove(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Req() request: AuthenticatedRequest,

@@ -1,0 +1,9 @@
+const allowed: Readonly<Record<string, readonly string[]>> = {
+  AuthController: ['me', 'companies', 'switchCompany'],
+  CompanyController: ['get'],
+  FixedAssetsController: ['list', 'listInventories', 'listInventoryArchives', 'report', 'photo', 'create', 'update', 'remove'],
+};
+
+export function isAssetManagerRouteAllowed(controller: string, handler: string): boolean {
+  return Object.prototype.hasOwnProperty.call(allowed, controller) && allowed[controller].includes(handler);
+}
