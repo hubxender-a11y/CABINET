@@ -470,11 +470,13 @@ export default function PatrimoinePage() {
     const formData = new FormData(event.currentTarget);
     const photo = formData.get("photo");
     const removePhoto = formData.get("removePhoto") === "on";
+    const updatedQuantity = formData.has("quantity") ? Number(formData.get("quantity")) : editingAsset.quantity;
     try {
       const payload: Record<string, string | number | boolean | null> = {
         assetNumber: String(formData.get("assetNumber") ?? "").trim(),
         name: String(formData.get("name") ?? "").trim(),
         category: String(formData.get("category") ?? "").trim(),
+        ...(updatedQuantity !== editingAsset.quantity ? { quantity: updatedQuantity, expectedQuantity: editingAsset.quantity } : {}),
         ...(formData.has("serialNumber") ? { serialNumber: String(formData.get("serialNumber") ?? "").trim() } : {}),
         acquisitionYear: Number(formData.get("acquisitionYear")),
         inServiceAt: String(formData.get("inServiceAt") ?? ""),
@@ -1482,6 +1484,7 @@ export default function PatrimoinePage() {
             <div className="sm:col-span-2"><h2 id="asset-edit-title" className="text-lg font-semibold text-slate-900">Modifier le matériel</h2><p className="mt-1 text-sm text-slate-500">{editingAsset.registryNumber == null ? "" : `N° ${editingAsset.registryNumber} · `}{editingAsset.assetNumber} · Les changements sont inscrits au journal d’audit.</p></div>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Code du bien<input required minLength={2} maxLength={60} name="assetNumber" defaultValue={editingAsset.assetNumber} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Désignation<input required minLength={2} maxLength={180} name="name" defaultValue={editingAsset.name} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Quantité actuelle<input type="number" inputMode="numeric" name="quantity" min={1} max={100000} step={1} required disabled={editingAsset.status === "DISPOSED"} defaultValue={editingAsset.quantity} className="rounded-xl border border-slate-200 px-3 py-2.5 disabled:bg-slate-100" /><span className="text-xs font-normal text-slate-500">Les ajustements sont conservés dans l’historique.</span></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Catégorisation<input required minLength={2} maxLength={80} name="category" defaultValue={editingAsset.category} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">N° de série fabricant<input maxLength={120} name="serialNumber" defaultValue={editingAsset.serialNumber ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Affecté à<input maxLength={160} name="assignedTo" defaultValue={editingAsset.assignedTo ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
