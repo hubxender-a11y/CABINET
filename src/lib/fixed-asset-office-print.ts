@@ -85,7 +85,22 @@ function acquisitionCostLabel(asset: OfficePrintAsset): string {
   return inventoryUsdValue(asset.acquisitionCost, asset.currency);
 }
 
-export function inventoryPrintColumns(codes: readonly string[], includeLocal: boolean) {
+const INVENTORY_PRINT_WIDTH_MM = 265;
+const INVENTORY_CELL_INSET_MM = 4;
+export const OFFICE_PRINT_CODE_POINT_SIZE = 9;
+
+function inventoryInlineUnits(text: string) {
+  return [...text].reduce((sum, char) => sum + (/[^\u0000-\u00ff]/.test(char) ? 1.1 : 0.66), 0);
+}
+
+export function inventoryPrintColumns(codes: readonly string[], includeLocal: boolean, emphasizeCode = false) {
+  if (emphasizeCode && !includeLocal) {
+    const longest = codes.reduce((width, code) => Math.max(width, inventoryInlineUnits(code)), 0);
+    const neededMm = longest * OFFICE_PRINT_CODE_POINT_SIZE * 25.4 / 72 + INVENTORY_CELL_INSET_MM;
+    const code = Math.max(16, Math.min(26, Math.ceil(neededMm * 100 / INVENTORY_PRINT_WIDTH_MM)));
+    const columns = [4, 41 - code, code, 7, 11, 12, 12, 13];
+    return { columns, code, value: 12 };
+  }
   const longest = codes.reduce((n, code) => Math.max(n, [...code].length), 0);
   const extra = Math.min(includeLocal ? 8 : 12, Math.max(0, Math.ceil((longest - 16) / 4)));
   const columns = includeLocal
@@ -95,9 +110,9 @@ export function inventoryPrintColumns(codes: readonly string[], includeLocal: bo
 }
 
 export function inventoryOneLineSize(text: string, widthPercent: number, maxPointSize: number) {
-  const availablePoints = (265 * widthPercent / 100 - 4) * 72 / 25.4;
+  const availablePoints = (INVENTORY_PRINT_WIDTH_MM * widthPercent / 100 - INVENTORY_CELL_INSET_MM) * 72 / 25.4;
   // Monospace glyphs fit within the print cell, including long unbroken codes.
-  const units = [...text].reduce((sum, char) => sum + (/[^\u0000-\u00ff]/.test(char) ? 1.1 : 0.66), 0);
+  const units = inventoryInlineUnits(text);
   return Math.min(maxPointSize, Math.floor(10 * availablePoints / Math.max(units, 1)) / 10) + "pt";
 }
 
@@ -151,7 +166,8 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   const table = add(main,"table");
   const locationsInRows = !header.singleOffice || locationCodes.length > 1;
   const group = add(table,"colgroup");
-  const layout = inventoryPrintColumns(assets.map(asset => asset.assetNumber), locationsInRows);
+  const localCodeSizing = Boolean(header.singleOffice && !locationsInRows);
+  const layout = inventoryPrintColumns(assets.map(asset => asset.assetNumber), locationsInRows, localCodeSizing);
   for (const width of layout.columns) add(group,"col").style.width = width + "%";
   const heads = add(add(table,"thead"),"tr");
   const names = ["N°", "Désignation de l’article", "Code du bien", "Quantité", "État",
@@ -162,7 +178,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     cell.scope = "col";
     if (name === "Code du bien" || name === "Année d’acquisition" || name === "Valeur (USD)") {
       cell.className = "inventory-inline";
-      cell.style.fontSize = "8pt";
+      if (name !== "Code du bien" || !localCodeSizing) cell.style.fontSize = "8pt";
     }
   }
   const body = add(table,"tbody");
@@ -177,7 +193,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
       if (names[column] === "Quantité" || names[column].startsWith("Valeur (")) cell.className = "numeric";
       if (names[column] === "Code du bien") {
         cell.className = "inventory-inline inventory-inline-code";
-        cell.style.fontSize = inventoryOneLineSize(String(value), layout.code, 8.5);
+        cell.style.fontSize = inventoryOneLineSize(String(value), layout.code, localCodeSizing ? OFFICE_PRINT_CODE_POINT_SIZE : 8.5);
       }
       if (names[column] === "Année d’acquisition") cell.className = "inventory-inline inventory-inline-year";
       if (names[column] === "Valeur (USD)") {
