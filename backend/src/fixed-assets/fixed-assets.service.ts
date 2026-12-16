@@ -501,6 +501,14 @@ export class FixedAssetsService {
       where: { id, companyId }, include: { movements: { orderBy: [{ movementDate: 'desc' }, { createdAt: 'desc' }] } },
     });
     if (!asset) throw new NotFoundException('Bien patrimonial introuvable.');
+    const requestedQuantity = dto.quantity ?? asset.quantity;
+    const quantityDelta = requestedQuantity - asset.quantity;
+    if (dto.quantity != null && dto.expectedQuantity !== asset.quantity) {
+      throw new ConflictException('La quantité a changé. Actualisez la fiche avant de réessayer.');
+    }
+    if (quantityDelta && asset.status === 'DISPOSED') {
+      throw new BadRequestException('La quantité ne peut plus être modifiée après la sortie du patrimoine.');
+    }
     const assetNumber = dto.assetNumber?.trim() ?? asset.assetNumber;
     const name = dto.name?.trim() ?? asset.name;
     const category = dto.category?.trim() ?? asset.category;
@@ -527,9 +535,10 @@ export class FixedAssetsService {
     } else if (dto.removePhoto) photoData = null;
     return this.prisma.$transaction(async (transaction) => {
       const updated = await transaction.fixedAsset.update({
-        where: { id: asset.id },
+        where: { id: asset.id, companyId, ...(quantityDelta ? { quantity: asset.quantity, status: { not: "DISPOSED" } } : {}) },
         data: {
           assetNumber, name, category,
+          ...(quantityDelta ? { quantity: requestedQuantity } : {}),
           serialNumber: dto.serialNumber === undefined ? asset.serialNumber : dto.serialNumber?.trim() || null,
           acquiredAt, acquisitionYearOnly, inServiceAt, acquisitionCost, residualValue,
           usefulLifeMonths: dto.usefulLifeMonths ?? asset.usefulLifeMonths,
@@ -541,14 +550,33 @@ export class FixedAssetsService {
           notes: dto.notes === undefined ? asset.notes : dto.notes?.trim() || null,
           ...(photoData !== undefined ? { photoData, photoMimeType: photoData ? dto.photoMimeType! : null, photoSize: photoData?.length ?? null } : {}),
         },
-        select: { id: true, assetNumber: true, name: true, category: true, photoSize: true },
+        select: { id: true, assetNumber: true, name: true, category: true, photoSize: true, quantity: true },
+      }).catch((error: unknown) => {
+        if (quantityDelta && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+          throw new ConflictException("La quantité ou l’état du bien a changé. Actualisez la fiche.");
+        }
+        throw error;
       });
       if (acquisitionChanged) await transaction.fixedAssetMovement.updateMany({ where: { companyId, assetId: asset.id, movementType: 'ACQUISITION' }, data: { movementDate: acquiredAt } });
+      const quantityMovement = quantityDelta ? await transaction.fixedAssetMovement.create({
+        data: {
+          companyId, assetId: asset.id,
+          movementType: quantityDelta > 0 ? 'QUANTITY_INCREASE' : 'QUANTITY_DECREASE',
+          movementDate: new Date(),
+          fromAssignee: asset.assignedTo,
+          toAssignee: dto.assignedTo === undefined ? asset.assignedTo : dto.assignedTo?.trim() || null,
+          fromLocation: asset.location,
+          toLocation: dto.location === undefined ? asset.location : dto.location?.trim() || null,
+          description: 'Ajustement depuis la fiche du bien.',
+          quantityDelta,
+        },
+      }) : null;
       await transaction.auditLog.create({
         data: {
           companyId, userId, action: 'FIXED_ASSET_UPDATED',
           details: {
             assetId: asset.id,
+            ...(quantityMovement ? { movementId: quantityMovement.id, quantityBefore: asset.quantity, quantityChange: quantityDelta, quantityAfter: requestedQuantity } : {}),
             before: { assetNumber: asset.assetNumber, name: asset.name, category: asset.category, acquisitionCost: asset.acquisitionCost.toString(), currency: asset.currency },
             after: { assetNumber: updated.assetNumber, name: updated.name, category: updated.category, acquisitionCost: acquisitionCost.toString(), currency: dto.currency ?? asset.currency, photoUpdated: Boolean(dto.photoBase64 || dto.removePhoto) },
           },
@@ -668,7 +696,7 @@ export class FixedAssetsService {
       }
 
       const updated = await transaction.fixedAsset.updateMany({
-        where: { id: asset.id, companyId, status: { not: 'DISPOSED' } },
+        where: { id: asset.id, companyId, quantity: asset.quantity, status: { not: 'DISPOSED' } },
         data: {
           assignedTo: nextAssignee,
           location: nextLocation,

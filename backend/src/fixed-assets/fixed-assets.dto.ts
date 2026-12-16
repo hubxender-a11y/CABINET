@@ -121,6 +121,18 @@ export class CreateFixedAssetDto {
 
 export class UpdateFixedAssetDto {
   @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  quantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  expectedQuantity?: number;
+
+  @IsOptional()
   @IsString()
   @MinLength(2)
   @MaxLength(60)

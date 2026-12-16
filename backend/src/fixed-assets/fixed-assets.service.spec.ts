@@ -31,6 +31,7 @@ describe('FixedAssetsService', () => {
     $queryRaw: jest.fn(),
     fixedAsset: {
       create: jest.fn(),
+      update: jest.fn(),
       findFirst: jest.fn(),
       updateMany: jest.fn(),
     },
@@ -41,7 +42,7 @@ describe('FixedAssetsService', () => {
     auditLog: { create: jest.fn() },
   };
   const prisma = {
-    fixedAsset: { findMany: jest.fn() },
+    fixedAsset: { findMany: jest.fn(), findFirst: jest.fn() },
     $transaction: jest.fn(),
   };
   let service: FixedAssetsService;
@@ -226,6 +227,25 @@ describe('FixedAssetsService', () => {
     });
   });
 
+  it.each([[1, 4, "QUANTITY_INCREASE", 3], [4, 2, "QUANTITY_DECREASE", -2]] as const)(
+    'adjusts quantity from %s to %s and records its movement', async (before, after, kind, delta) => {
+      prisma.fixedAsset.findFirst.mockResolvedValue({ ...asset, quantity: before, acquisitionCost: new Prisma.Decimal(asset.acquisitionCost), residualValue: new Prisma.Decimal(asset.residualValue) });
+      transaction.fixedAsset.update.mockResolvedValue({ ...asset, quantity: after });
+      await service.update(assetId, { quantity: after, expectedQuantity: before }, companyId, userId);
+      const update = transaction.fixedAsset.update.mock.calls[0][0];
+      expect(update.where).toEqual(expect.objectContaining({ companyId, quantity: before }));
+      expect(update.data.quantity).toBe(after);
+      expect(update.data.originalQuantity).toBeUndefined();
+      expect(transaction.fixedAssetMovement.create).toHaveBeenCalledWith({ data: expect.objectContaining({ companyId, assetId, movementType: kind, quantityDelta: delta }) });
+    },
+  );
+
+  it('rejects changing a quantity that has moved since the form opened', async () => {
+    prisma.fixedAsset.findFirst.mockResolvedValue({ ...asset, quantity: 5 });
+    await expect(service.update(assetId, { quantity: 4, expectedQuantity: 1 }, companyId, userId)).rejects.toThrow('La quantité a changé');
+    expect(transaction.fixedAsset.update).not.toHaveBeenCalled();
+  });
+
   it('records an assignment and rejects moves for assets outside the company', async () => {
     await service.addMovement(
       assetId,
@@ -234,7 +254,7 @@ describe('FixedAssetsService', () => {
       userId,
     );
     expect(transaction.fixedAsset.updateMany).toHaveBeenCalledWith({
-      where: { id: assetId, companyId, status: { not: 'DISPOSED' } },
+      where: { id: assetId, companyId, quantity: 1, status: { not: 'DISPOSED' } },
       data: { assignedTo: 'Aline', location: null, status: 'ACTIVE', quantity: 1 },
     });
 
