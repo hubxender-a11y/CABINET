@@ -21,7 +21,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { printOfficeAssets, officeAssetsForPrint, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventorySheetTitle, inventoryAcquisitionYear, inventoryPrintColumns, inventoryOneLineSize, inventoryConditionTotals, inventoryConditionCode, inventoryVisaLabels } from "@/lib/fixed-asset-office-print";
+import { printOfficeAssets, officeAssetsForPrint, previewCtrsAssetUnitCodes, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventoryPrintTitle, inventoryAcquisitionYear, inventoryPrintColumns, inventoryOneLineSize, inventoryConditionTotals, inventoryConditionCode, inventoryVisaLabels } from "@/lib/fixed-asset-office-print";
 import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
@@ -901,7 +901,13 @@ export default function PatrimoinePage() {
   const printLogo = printCompany?.logoUrl?.trim() || (printCompany && /transparency/i.test(companyForPrint) ? "/branding/ctrs-logo.jpg" : "");
   const printCurrentList = () => {
     if (!today) return;
-    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les locaux", printAssets, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office" })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
+    // Derive only the printed codes from the full register, so filtering does not renumber a row.
+    const unitCodes = automaticAssetCode ? previewCtrsAssetUnitCodes(officeAssetsForPrint(assets)) : undefined;
+    const printRows = printAssets.map(asset => {
+      const code = unitCodes?.get(asset.id);
+      return code ? { ...asset, assetNumber: code } : asset;
+    });
+    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les locaux", printRows, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office" })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
   };
   const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
@@ -1730,7 +1736,7 @@ export default function PatrimoinePage() {
           const totalUsd = usdItems.reduce((sum, item) => sum + Number(item.value), 0);
           return <section className="asset-annual-print-page" key={site}>
             <DocumentLetterhead />
-            <div className="asset-annual-print-title"><h1>{inventorySheetTitle(annualPrintInventory.year).toLocaleUpperCase("fr")}</h1><div><span><strong>Local :</strong> {inventoryLocalNumber(siteItems)}</span><span><strong>Nom du local :</strong> {site}</span></div></div>
+            <div className="asset-annual-print-title"><h1>{inventoryPrintTitle(annualPrintInventory.year)}</h1><div><span><strong>Local :</strong> {inventoryLocalNumber(siteItems)}</span><span><strong>Nom du local :</strong> {site}</span></div></div>
             {annualPrintInventory.note && <p className="asset-annual-print-note"><strong>Observation de clôture :</strong> {annualPrintInventory.note}</p>}
             <table className="asset-annual-print-table"><colgroup>{layout.columns.map((width,index) => <col key={index} style={{width: width + "%"}} />)}</colgroup><thead><tr><th>N°</th><th>Désignation de l’article</th><th className="asset-annual-inline">Code du bien</th><th>Quantité</th><th>État</th><th className="asset-annual-inline">Année d’acquisition</th><th className="asset-annual-inline">Valeur (USD)</th><th>Observation</th></tr></thead><tbody>
               {siteItems.map((item, index) => <tr key={item.assetId}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td className="asset-annual-inline asset-annual-mono" style={{fontSize: inventoryOneLineSize(item.assetNumber, layout.code, 8)}}>{item.assetNumber}</td><td>{item.quantity}</td><td>({inventoryConditionCode(item.condition)}) {item.conditionLabel}</td><td className="asset-annual-inline asset-annual-year">{inventoryAcquisitionYear(item.acquiredAt,item.acquisitionYear)}</td><td className="asset-annual-inline asset-annual-mono asset-annual-value" style={{fontSize: inventoryOneLineSize(inventoryUsdValue(item.value,item.currency), layout.value, 7.5)}}>{inventoryUsdValue(item.value,item.currency)}</td><td className="asset-annual-print-observation">{shortInventoryObservation(item.observation)}</td></tr>)}

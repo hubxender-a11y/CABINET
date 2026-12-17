@@ -28,6 +28,29 @@ export function officeAssetsForPrint<T extends OfficePrintAsset>(assets: readonl
     .sort((a,b) => a.assetNumber.localeCompare(b.assetNumber, "fr", { numeric: true }));
 }
 
+// Preview only: use the full ordered register before selecting a local or applying filters.
+export function previewCtrsAssetUnitCodes<T extends { id: string; assetNumber: string; quantity: number }>(rows: readonly T[]): ReadonlyMap<string, string> {
+  const nextByPrefix = new Map<string, number>();
+  const preview = new Map<string, string>();
+  const formatUnit = (unit: number) => String(unit).padStart(2, "0");
+  for (const asset of rows) {
+    const match = /^(CTRS\/01\/\d+\/\d+(?:\.\d+)*)\/\d+$/.exec(asset.assetNumber);
+    if (!match || !Number.isSafeInteger(asset.quantity) || asset.quantity < 1 || asset.quantity > 100000 || preview.has(asset.id)) continue;
+    const prefix = match[1];
+    const start = nextByPrefix.get(prefix) ?? 1;
+    const end = start + asset.quantity - 1;
+    if (!Number.isSafeInteger(end + 1)) continue;
+    const first = formatUnit(start);
+    const suffix = asset.quantity === 1 ? first : [
+      first + "-" + formatUnit(start + 1),
+      ...Array.from({ length: asset.quantity - 2 }, (_, index) => formatUnit(start + index + 2)),
+    ].join(", ");
+    preview.set(asset.id, prefix + "/" + suffix);
+    nextByPrefix.set(prefix, end + 1);
+  }
+  return preview;
+}
+
 export const inventoryVisaLabels = {
   local: "Visa du responsable du local",
   administration: "Visa de la chargée de l’administration",
@@ -58,6 +81,10 @@ export function inventoryConditionTotals(rows: readonly { quantity: number; phys
 
 export function inventorySheetTitle(year: string | number) {
   return "Fiche d’inventaire pour IMMO " + year;
+}
+
+export function inventoryPrintTitle(year: string | number) {
+  return "FICHE D’INVENTAIRE DES IMMOBILISATIONS AU 31 DÉCEMBRE " + year;
 }
 
 export function inventoryAcquisitionYear(date?: string | null, fallback?: number) {
@@ -200,7 +227,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   printWindow.opener = null;
   const doc = printWindow.document;
   doc.documentElement.lang = "fr";
-  const title = inventorySheetTitle(header.year).toLocaleUpperCase("fr");
+  const title = inventoryPrintTitle(header.year);
   doc.title = title;
   function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, value?: string) {
     const element = doc.createElement(tag);
@@ -208,13 +235,13 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     parent.append(element);
     return element;
   }
-  add(doc.head, "style", "@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:24px auto;padding:0 16px;max-width:1150px;font:11pt system-ui,sans-serif;color:#172321}h1{font-size:19pt;margin:.25em 0}p{margin:.4em 0 1em}table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:750px;font-size:9pt}th,td{border:1px solid #bac4c7;text-align:left;padding:5px;vertical-align:top;overflow-wrap:anywhere}th{background:#eef2f3}.numeric{text-align:right;white-space:nowrap}.inventory-inline{white-space:nowrap;overflow-wrap:normal}.inventory-inline-code,.inventory-inline-value{font-family:Consolas," + "ui-monospace,monospace;font-variant-numeric:tabular-nums}.inventory-inline-year{text-align:center;font-variant-numeric:tabular-nums}tr{break-inside:avoid}thead{display:table-header-group}button{font:inherit;padding:8px 14px;margin-bottom:16px;cursor:pointer}@media print{body{margin:0;padding:0;max-width:none}button{display:none}table{min-width:0}h1{break-after:avoid}}.company{border-bottom:2px solid #003367;padding-bottom:8px;margin-bottom:12px}.company img{display:block;max-height:18mm;max-width:65mm;object-fit:contain;margin-bottom:4px}.company p{margin:2px 0;font-size:9pt}.local-meta{margin:0 0 9px}.local-meta p{margin:2px 0}.local-meta strong{font-weight:700}.inventory-condition-totals{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:8pt;margin:8px 0 12px;break-inside:avoid}.inventory-visa{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10mm;margin-top:10mm;break-inside:avoid}.inventory-visa article{text-align:center;min-height:24mm;font-size:9pt;padding:4px;overflow-wrap:anywhere}.inventory-visa small{display:block;margin-top:15mm;color:#40526a}");
+  add(doc.head, "style", "@page{size:A4 landscape;margin:11mm}*{box-sizing:border-box}body{margin:24px auto;padding:0 16px;max-width:1150px;font:11pt system-ui,sans-serif;color:#172321}h1{font-size:19pt;margin:.25em 0;text-align:center}p{margin:.4em 0 1em}table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:750px;font-size:9pt}th,td{border:1px solid #bac4c7;text-align:left;padding:5px;vertical-align:top;overflow-wrap:anywhere}th{background:#eef2f3}.numeric{text-align:right;white-space:nowrap}.inventory-inline{white-space:nowrap;overflow-wrap:normal}.inventory-inline-code,.inventory-inline-value{font-family:Consolas," + "ui-monospace,monospace;font-variant-numeric:tabular-nums}.inventory-inline-year{text-align:center;font-variant-numeric:tabular-nums}tr{break-inside:avoid}thead{display:table-header-group}button{font:inherit;padding:8px 14px;margin-bottom:16px;cursor:pointer}@media print{body{margin:0;padding:0;max-width:none}button{display:none}table{min-width:0}h1{break-after:avoid}}.company{border-bottom:2px solid #003367;padding-bottom:8px;margin-bottom:12px}.company img{display:block;max-height:18mm;max-width:65mm;object-fit:contain;margin-bottom:4px}.company p{margin:2px 0;font-size:9pt}.local-meta{margin:0 0 9px}.local-meta p{margin:2px 0}.local-meta strong{font-weight:700}.inventory-condition-totals{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:8pt;margin:8px 0 12px;break-inside:avoid}.inventory-visa{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10mm;margin-top:10mm;break-inside:avoid}.inventory-visa article{text-align:center;min-height:24mm;font-size:9pt;padding:4px;overflow-wrap:anywhere}.inventory-visa small{display:block;margin-top:15mm;color:#40526a}");
   const documentBody = add(doc.body,"main");
   const print = add(documentBody,"button","Imprimer / Enregistrer en PDF");
   print.type = "button";
   print.onclick = () => popup.print();
   const grouped = !header.singleOffice;
-  add(doc.head, "style", ".company .inventory-general-title{margin:4px 0 0;font-size:10pt;font-weight:700;color:#003367}.office-print-block+.office-print-block{margin-top:30px}@media print{.office-print-block+.office-print-block{break-before:page;margin-top:0}}");
+  add(doc.head, "style", ".company .inventory-general-title{margin:4px 0 0;text-align:center;font-size:10pt;font-weight:700;color:#003367}.office-print-block+.office-print-block{margin-top:30px}@media print{.office-print-block+.office-print-block{break-before:page;margin-top:0}}");
   let pendingLogos = 0;
   const blocks = grouped ? officePrintBlocks(assets) : [{ label, assets }];
   for (const block of blocks) {
@@ -287,7 +314,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
         const cell = add(row,"td",String(value));
         if (names[column] === "Quantité" || names[column].startsWith("Valeur (")) cell.className = "numeric";
         if (names[column] === "Code du bien") {
-          cell.className = "inventory-inline inventory-inline-code";
+          cell.className = String(value).includes(",") ? "inventory-inline-code" : "inventory-inline inventory-inline-code";
           cell.style.fontSize = inventoryOneLineSize(String(value), columns[column], OFFICE_PRINT_CODE_POINT_SIZE);
         }
         if (names[column] === "Année d’acquisition") cell.className = "inventory-inline inventory-inline-year";
