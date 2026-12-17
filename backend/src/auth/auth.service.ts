@@ -4,6 +4,7 @@ import { compare } from 'bcryptjs';
 import { PrismaService } from '../database/prisma.service';
 import { LoginDto } from './auth.dto';
 import type { AuthenticatedUser } from './authenticated-user';
+import { preferCabinetTransparency } from './default-workspace';
 
 export const ACCESS_TOKEN_LIFETIME = '1h';
 const ACCESS_SECONDS = 60 * 60;
@@ -56,7 +57,7 @@ export class AuthService {
       });
       const company = dto.companyId
         ? companies.find(({ id }) => id === dto.companyId)
-        : companies[0];
+        : preferCabinetTransparency(companies, (item) => item)[0];
       if (!company) throw new UnauthorizedException('Aucun espace de travail actif n’est disponible.');
       return this.issueSession(user, {
         companyId: company.id,
@@ -106,7 +107,7 @@ export class AuthService {
       }
       const company = dto.companyId
         ? companies.find(({ id }) => id === dto.companyId)
-        : companies[0];
+        : preferCabinetTransparency(companies, (item) => item)[0];
       if (!company) {
         throw new UnauthorizedException('Cet espace n’est pas autorisé pour ce compte.');
       }
@@ -119,7 +120,7 @@ export class AuthService {
     if (!dto.companyId && user.memberships.length > 1) {
       return {
         requiresCompanySelection: true as const,
-        companies: user.memberships.map(({ companyId, role, company }) => ({
+        companies: preferCabinetTransparency(user.memberships, (item) => item.company).map(({ companyId, role, company }) => ({
           id: companyId,
           name: company.tradeName || company.legalName,
           logoUrl: company.logoUrl,
