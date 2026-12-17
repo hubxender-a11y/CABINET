@@ -322,6 +322,48 @@ export default function PatrimoinePage() {
     return () => { cancelled = true; };
   }, [automaticAssetCode, printCompanyId]);
   const [assets, setAssets] = useState<FixedAsset[]>([]);
+  const [officeDirectory, setOfficeDirectory] = useState<{ companyId: string; names: Map<string, string | null> } | null>(null);
+  const [savingOfficeName, setSavingOfficeName] = useState(false);
+  const loadOfficeResponsibles = useCallback(async (signal?: AbortSignal) => {
+    if (!automaticAssetCode || !printCompanyId) return;
+    const token = getSessionToken();
+    try {
+      const rows = await apiRequest<{ officeKey: string; name: string | null }[]>("/fixed-assets/office-responsibles", { signal });
+      if (!signal?.aborted && token === getSessionToken()) {
+        setOfficeDirectory({ companyId: printCompanyId, names: new Map(rows.map(({ officeKey, name }) => [officeKey, name])) });
+      }
+    } catch { /* Keep existing print behavior until the office directory is available. */ }
+  }, [automaticAssetCode, printCompanyId]);
+  useEffect(() => {
+    const request = new AbortController();
+    void loadOfficeResponsibles(request.signal);
+    return () => request.abort();
+  }, [loadOfficeResponsibles]);
+  const sharedOfficeNames = officeDirectory?.companyId === printCompanyId ? officeDirectory?.names : undefined;
+  function officeResponsible(key: string) {
+    if (!key) return undefined;
+    if (sharedOfficeNames?.has(key)) return sharedOfficeNames.get(key) ?? undefined;
+    return inventoryLocalResponsible(assets.filter(asset => asset.status !== "DISPOSED" && assetOfficeKey(asset.location) === key));
+  }
+  async function saveLocalResponsible(event: FormEvent<HTMLFormElement>, office: string) {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get("officeResponsible") ?? "").trim();
+    if (!sharedOfficeNames || !printCompanyId) return;
+    const token = getSessionToken();
+    setSavingOfficeName(true);
+    setError("");
+    try {
+      const result = await apiRequest<{ officeKey: string; name: string | null }>("/fixed-assets/office-responsibles", { method: "PATCH", body: JSON.stringify({ office, name }) });
+      if (token === getSessionToken()) {
+        setOfficeDirectory(current => current?.companyId === printCompanyId ? { companyId: printCompanyId, names: new Map([...current.names, [result.officeKey, result.name]]) } : current);
+        setMessage("Responsable du local enregistré.");
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Impossible d’enregistrer le responsable du local.");
+    } finally {
+      setSavingOfficeName(false);
+    }
+  }
   const [assetSearch, setAssetSearch] = useState("");
   const [assetStatus, setAssetStatus] = useState("");
   const [assetCategoryFamily, setAssetCategoryFamily] = useState("");
@@ -492,7 +534,9 @@ export default function PatrimoinePage() {
         usefulLifeMonths: Number(usefulLifeMonths),
         quantity: Number(assetQuantity),
         currency: "USD",
-        ...(assignedTo.trim() ? { assignedTo: assignedTo.trim() } : {}),
+        ...(assignedTo.trim()
+          ? automaticAssetCode ? (sharedOfficeNames ? { officeResponsibleName: assignedTo.trim() } : {}) : { assignedTo: assignedTo.trim() }
+          : {}),
         ...(location.trim() ? { location: location.trim() } : {}),
         ...(String(formData.get("locationCode") ?? "").trim() ? { locationCode: String(formData.get("locationCode")).trim() } : {}),
         ...(formData.get("physicalCondition") ? { physicalCondition: String(formData.get("physicalCondition")) } : {}),
@@ -534,7 +578,7 @@ export default function PatrimoinePage() {
       setNotes("");
       setActiveTab("register");
       setMessage(created.registryNumber == null ? "Le bien a été ajouté au registre patrimonial." : `Bien n° ${created.registryNumber} ajouté au registre.`);
-      await loadAssets();
+      await Promise.all([loadAssets(), loadOfficeResponsibles()]);
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -586,7 +630,9 @@ export default function PatrimoinePage() {
           editedAcquisitionCost !== "" && editedAcquisitionCost !== String(editingAsset.acquisitionCost) ? { acquisitionCost: editedAcquisitionCost } : {}),
         ...(!historicCurrency && editedResidualValue !== "" && editedResidualValue !== String(editingAsset.residualValue) ? { residualValue: editedResidualValue } : {}),
         usefulLifeMonths: Number(formData.get("usefulLifeMonths")),
-        assignedTo: String(formData.get("assignedTo") ?? "").trim(),
+        ...(automaticAssetCode
+          ? (sharedOfficeNames && String(formData.get("officeResponsibleName") ?? "").trim() ? { officeResponsibleName: String(formData.get("officeResponsibleName")).trim() } : {})
+          : { assignedTo: String(formData.get("assignedTo") ?? "").trim() }),
         location: String(formData.get("location") ?? "").trim(),
         locationCode: localCode || null,
         physicalCondition: String(formData.get("physicalCondition") ?? "") || null,
@@ -603,7 +649,7 @@ export default function PatrimoinePage() {
         payload.photoBase64 = base64; payload.photoMimeType = photo.type; delete payload.removePhoto;
       }
       await apiRequest(`/fixed-assets/${editingAsset.id}`, { method: "PATCH", body: JSON.stringify(payload) });
-      setEditingAsset(null); setMessage("La fiche du bien a été mise à jour."); await loadAssets();
+      setEditingAsset(null); setMessage("La fiche du bien a été mise à jour."); await Promise.all([loadAssets(), loadOfficeResponsibles()]);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Impossible de modifier ce bien.");
     } finally { setSaving(false); }
@@ -924,7 +970,7 @@ export default function PatrimoinePage() {
       return code ? { ...asset, assetNumber: code } : asset;
     });
     const signatories = automaticAssetCode && officeView.mode === "office"
-      ? { ...(officeSignatories?.companyId === printCompanyId ? officeSignatories?.names : {}), local: inventoryLocalResponsible(assets.filter((asset) => asset.status !== "DISPOSED" && assetOfficeKey(asset.location) === officeView.key)) }
+      ? { ...(officeSignatories?.companyId === printCompanyId ? officeSignatories?.names : {}), local: officeResponsible(officeView.key) }
       : undefined;
     if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les locaux", printRows, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office", signatories })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
   };
@@ -1337,8 +1383,9 @@ export default function PatrimoinePage() {
               <input
                 maxLength={160}
                 value={assignedTo}
+                disabled={automaticAssetCode && !sharedOfficeNames}
                 onChange={(event) => setAssignedTo(event.target.value)}
-                placeholder={automaticAssetCode ? "Nom du responsable du local" : "Nom du membre du cabinet"}
+                placeholder={automaticAssetCode ? (officeResponsible(assetOfficeKey(location)) || "Nom du responsable du local") : "Nom du membre du cabinet"}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
               />
             </label>
@@ -1441,6 +1488,20 @@ export default function PatrimoinePage() {
           <p className="min-w-0 break-words text-sm text-slate-700" role="status"><strong>{officeView.label}</strong> · {displayedAssets.length + displayedDrafts.length} bien(s)</p>
           <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50 sm:ml-auto"><Printer className="h-4 w-4" aria-hidden="true" /> Imprimer ce local</button>
         </div>}
+        {automaticAssetCode && !showLandlord && officeView.mode === "office" && officeView.key && sharedOfficeNames && (
+          <div className="mx-4 mt-2 rounded-xl border border-slate-200 bg-white p-3">
+            {canManageRegistry && assets.some(asset => asset.status !== "DISPOSED" && assetOfficeKey(asset.location) === officeView.key) ? (
+              <form key={JSON.stringify([officeView.key, officeResponsible(officeView.key)])} onSubmit={event => void saveLocalResponsible(event, officeView.label)} className="flex flex-wrap items-end gap-2">
+                <label className="grid grow gap-1 text-sm font-semibold text-slate-700">
+                  Responsable du local
+                  <input name="officeResponsible" maxLength={160} defaultValue={officeResponsible(officeView.key) ?? ""} placeholder="Nom du responsable" className="rounded-lg border border-slate-200 px-3 py-2" />
+                </label>
+                <button disabled={savingOfficeName} type="submit" className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Enregistrer pour ce local</button>
+              </form>
+            ) : <p className="text-sm text-slate-700">Responsable du local : {officeResponsible(officeView.key) || "Non renseigné"}</p>}
+            <p className="mt-1 text-xs text-slate-600">Nom partagé par les matériels de ce local et son visa à l'impression.</p>
+          </div>
+        )}
         {!showLandlord && hiddenDrafts.length > 0 && <div className="mx-4 mt-3 text-sm text-slate-700">
           <button type="button" aria-expanded={showHiddenDrafts} aria-controls="hidden-draft-list" onClick={() => setShowHiddenDrafts(!showHiddenDrafts)} className="rounded-lg px-2 py-2 font-semibold text-slate-700 hover:bg-slate-100">Fiches retir&eacute;es ({hiddenDrafts.length})</button>
           {showHiddenDrafts && <ul id="hidden-draft-list" className="divide-y rounded-xl border border-slate-200 bg-white">{hiddenDrafts.map(draft=><li key={draft.code} className="flex flex-wrap items-center justify-between gap-2 p-3"><span>{draft.name} <small className="block text-slate-600">{draft.office}</small></span><button type="button" onClick={() => changeDraftVisibility(draft,false)} aria-label={"Restaurer "+draft.name} className="min-h-10 rounded-lg px-3 font-semibold text-blue-800 hover:bg-blue-50">Restaurer</button></li>)}</ul>}
@@ -1606,7 +1667,7 @@ export default function PatrimoinePage() {
             <label className="grid gap-1 text-sm font-medium text-slate-700">Quantité actuelle<input type="number" inputMode="numeric" name="quantity" min={1} max={100000} step={1} required disabled={editingAsset.status === "DISPOSED"} value={editCodeInputs.quantity} onChange={(event) => setEditCodeInputs((previous) => ({ ...previous, quantity: event.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5 disabled:bg-slate-100" /><span className="text-xs font-normal text-slate-500">Les ajustements sont conservés dans l’historique.</span></label>
             <EditAssetCategory initialCategory={editingAsset.category} onCategoryChange={(category) => setEditCodeInputs((previous) => ({ ...previous, category }))} />
             <label className="grid gap-1 text-sm font-medium text-slate-700">N° de série fabricant<input maxLength={120} name="serialNumber" defaultValue={editingAsset.serialNumber ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">{automaticAssetCode ? "Responsable du local" : "Affecté à"}<input maxLength={160} name="assignedTo" defaultValue={editingAsset.assignedTo ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">{automaticAssetCode ? "Responsable du local" : "Affecté à"}<input maxLength={160} name={automaticAssetCode && sharedOfficeNames ? "officeResponsibleName" : "assignedTo"} defaultValue={automaticAssetCode && sharedOfficeNames ? "" : editingAsset.assignedTo ?? ""} placeholder={automaticAssetCode && sharedOfficeNames ? (officeResponsible(assetOfficeKey(editingAsset.location)) || "Nom du responsable") : undefined} disabled={automaticAssetCode && (!sharedOfficeNames || editingAsset.status === "DISPOSED")} className="rounded-xl border border-slate-200 px-3 py-2.5" />{automaticAssetCode && sharedOfficeNames && <span className="text-xs font-normal text-slate-500">Nouveau nom appliqué à tous les matériels du local choisi. Laisser vide pour ne pas le changer.</span>}</label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Nom du local<input maxLength={160} name="location" defaultValue={editingAsset.location ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Numéro du local<input maxLength={40} name="locationCode" inputMode="numeric" pattern="[0-9]+" value={editCodeInputs.local} onChange={(event) => setEditCodeInputs((previous) => ({ ...previous, local: event.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">État physique<select name="physicalCondition" defaultValue={editingAsset.physicalCondition ?? ""} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -1630,7 +1691,7 @@ export default function PatrimoinePage() {
           <div className="flex items-start justify-between border-b border-slate-100 p-5"><div><p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Fiche du matériel</p><h2 id="asset-details-title" className="mt-1 text-xl font-semibold text-slate-900">{detailsAsset.name}</h2><p className="mt-1 text-sm text-slate-500">{detailsAsset.assetNumber} · {detailsAsset.category}</p></div><button type="button" onClick={() => setDetailsAsset(null)} className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">Fermer</button></div>
           <div className="grid gap-5 p-5 md:grid-cols-[220px_1fr]">
             <div className="flex min-h-44 items-center justify-center overflow-hidden rounded-xl bg-slate-100">{detailPhoto?.assetId === detailsAsset.id ? <Image src={detailPhoto.url} alt={`Photo de ${detailsAsset.name}`} width={640} height={480} unoptimized className="h-full max-h-64 w-full object-cover" /> : <div className="p-6 text-center text-sm text-slate-500"><ImagePlus className="mx-auto mb-2 h-7 w-7 text-slate-400" />{detailsAsset.hasPhoto ? "Chargement de la photo…" : "Aucune photo enregistrée"}</div>}</div>
-            <dl className="grid content-start gap-x-4 gap-y-3 sm:grid-cols-2">{[["Statut", statusLabel(detailsAsset.status)], ["État physique", physicalConditionLabel(detailsAsset.physicalCondition)], ["Code du local", detailsAsset.locationCode || "—"], ["Quantité restante", `${detailsAsset.quantity} unité(s)`], ["Quantité initiale", `${detailsAsset.originalQuantity} unité(s)`], ["Quantité diminuée", `${Math.max(0, detailsAsset.originalQuantity - detailsAsset.quantity)} unité(s)`], ["N° d’enregistrement", detailsAsset.registryNumber ?? "—"], ["N° de série fabricant", detailsAsset.serialNumber || "—"], ["Affecté à", detailsAsset.assignedTo || "Non affecté"], ["Lieu", detailsAsset.location || "Non précisé"], ["Acquisition", formatAcquiredAt(detailsAsset)], ["Mise en service", formatDate(detailsAsset.inServiceAt)], ["Coût d’acquisition", formatAmount(detailsAsset.acquisitionCost, detailsAsset.currency)], ["Amortissement estimé", formatAmount(detailsAsset.accumulatedDepreciation, detailsAsset.currency)], ["Valeur nette indicative", formatAmount(detailsAsset.netBookValue, detailsAsset.currency)], ["Durée prévue", `${detailsAsset.usefulLifeMonths} mois`]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-sm font-medium text-slate-800">{value}</dd></div>)}</dl>
+            <dl className="grid content-start gap-x-4 gap-y-3 sm:grid-cols-2">{[["Statut", statusLabel(detailsAsset.status)], ["État physique", physicalConditionLabel(detailsAsset.physicalCondition)], ["Code du local", detailsAsset.locationCode || "—"], ["Quantité restante", `${detailsAsset.quantity} unité(s)`], ["Quantité initiale", `${detailsAsset.originalQuantity} unité(s)`], ["Quantité diminuée", `${Math.max(0, detailsAsset.originalQuantity - detailsAsset.quantity)} unité(s)`], ["N° d’enregistrement", detailsAsset.registryNumber ?? "—"], ["N° de série fabricant", detailsAsset.serialNumber || "—"], [automaticAssetCode ? "Responsable du local" : "Affecté à", (automaticAssetCode ? officeResponsible(assetOfficeKey(detailsAsset.location)) : detailsAsset.assignedTo) || "Non renseigné"], ["Lieu", detailsAsset.location || "Non précisé"], ["Acquisition", formatAcquiredAt(detailsAsset)], ["Mise en service", formatDate(detailsAsset.inServiceAt)], ["Coût d’acquisition", formatAmount(detailsAsset.acquisitionCost, detailsAsset.currency)], ["Amortissement estimé", formatAmount(detailsAsset.accumulatedDepreciation, detailsAsset.currency)], ["Valeur nette indicative", formatAmount(detailsAsset.netBookValue, detailsAsset.currency)], ["Durée prévue", `${detailsAsset.usefulLifeMonths} mois`]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-sm font-medium text-slate-800">{value}</dd></div>)}</dl>
           </div>
           {detailsAsset.notes && <div className="border-t border-slate-100 px-5 py-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Observation</h3><p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{detailsAsset.notes}</p></div>}
           {detailsAsset.movements.length > 0 && <div className="border-t border-slate-100 px-5 py-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Derniers mouvements</h3><ul className="mt-2 space-y-2">{detailsAsset.movements.slice(0, 5).map((movement) => <li key={movement.id} className="flex justify-between gap-3 text-xs text-slate-600"><span>{movementTypeLabel(movement.movementType)}{movement.quantityDelta ? ` · ${movement.quantityDelta > 0 ? "+" : ""}${movement.quantityDelta} unité(s)` : ""}{movement.description ? ` · ${movement.description}` : ""}</span><span>{movement.movementType === "ACQUISITION" && detailsAsset.acquisitionYearOnly ? inventoryAcquisitionYear(movement.movementDate) : formatDate(movement.movementDate)}</span></li>)}</ul></div>}
