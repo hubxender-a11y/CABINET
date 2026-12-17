@@ -29,6 +29,17 @@ const movementTypes = [
   'QUANTITY_DECREASE',
 ] as const;
 
+export class SetFixedAssetOfficeResponsibleDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  office: string;
+
+  @IsString()
+  @MaxLength(160)
+  name: string;
+}
+
 export class CreateFixedAssetDto {
   @IsOptional()
   @IsString()
@@ -90,6 +101,11 @@ export class CreateFixedAssetDto {
   @IsString()
   @MaxLength(160)
   assignedTo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  officeResponsibleName?: string;
 
   @IsOptional()
   @IsString()
@@ -194,6 +210,11 @@ export class UpdateFixedAssetDto {
   @IsString()
   @MaxLength(160)
   assignedTo?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  officeResponsibleName?: string;
 
   @IsOptional()
   @IsString()

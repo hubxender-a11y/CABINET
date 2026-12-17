@@ -23,6 +23,7 @@ import {
   CreateFixedAssetDto,
   CreateFixedAssetMovementDto,
   SendFixedAssetReportDto,
+  SetFixedAssetOfficeResponsibleDto,
   UpdateFixedAssetDto,
 } from './fixed-assets.dto';
 import { FixedAssetsService } from './fixed-assets.service';
@@ -37,6 +38,17 @@ export class FixedAssetsController {
   @Get()
   list(@Req() request: AuthenticatedRequest) {
     return this.assets.list(request.user!.companyId);
+  }
+
+  @Get('office-responsibles')
+  officeResponsibles(@Req() request: AuthenticatedRequest) {
+    return this.assets.officeResponsibles(request.user!.companyId);
+  }
+
+  @Patch('office-responsibles')
+  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER, UserRole.ASSET_MANAGER)
+  setOfficeResponsible(@Body() dto: SetFixedAssetOfficeResponsibleDto, @Req() request: AuthenticatedRequest) {
+    return this.assets.setOfficeResponsible(request.user!.companyId, dto.office, dto.name);
   }
 
   @Get('inventories')

@@ -104,6 +104,7 @@ model Company {
   customers             Customer[]
   customerDocuments     CustomerDocument[]
   fixedAssets           FixedAsset[]
+  assetOfficeResponsibles FixedAssetOfficeResponsible[]
   fixedAssetRegistryCounter FixedAssetRegistryCounter?
   fixedAssetMovements   FixedAssetMovement[]
   fixedAssetInventories FixedAssetInventory[]
@@ -386,6 +387,15 @@ model FixedAsset {
   @@unique([companyId, registryNumber])
   @@index([companyId, assetNumber])
   @@index([companyId, status, name])
+}
+
+model FixedAssetOfficeResponsible {
+  companyId   String  @db.Uuid
+  officeKey   String  @db.VarChar(160)
+  name        String? @db.VarChar(160)
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, officeKey])
 }
 
 model FixedAssetMovement {

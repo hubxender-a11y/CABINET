@@ -48,6 +48,57 @@ describe('FixedAssetsService', () => {
   };
   let service: FixedAssetsService;
 
+  describe('office responsible directory', () => {
+    it('writes only one normalized office setting for Cabinet Transparency', async () => {
+      const sql = jest.fn().mockResolvedValue(1);
+      const offices = jest.fn().mockResolvedValue([{ location: 'Bureau AG' }, { location: 'Reception' }]);
+      const db = {
+        company: { findUnique: jest.fn().mockResolvedValue({ legalName: 'Cabinet Transparency', tradeName: null }) },
+        fixedAsset: { findMany: offices },
+        $executeRaw: sql,
+      };
+      const subject = new FixedAssetsService(db as never, {} as never);
+      await expect(subject.setOfficeResponsible(companyId, ' Bureau   AG ', ' Alex  Exemple '))
+        .resolves.toEqual({ officeKey: 'bureau ag', name: 'Alex Exemple' });
+      expect(offices).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ companyId }) }));
+      expect(sql).toHaveBeenCalledTimes(1);
+      expect(sql).toHaveBeenCalledWith(expect.any(Array), companyId, 'bureau ag', 'Alex Exemple');
+      await expect(subject.setOfficeResponsible(companyId, 'Bureau absent', 'Autre')).rejects.toMatchObject({ status: 404 });
+      expect(sql).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects other companies without reading or writing their office register', async () => {
+      const sql = jest.fn();
+      const offices = jest.fn();
+      const db = {
+        company: { findUnique: jest.fn().mockResolvedValue({ legalName: 'COSEA', tradeName: null }) },
+        fixedAsset: { findMany: offices },
+        $executeRaw: sql,
+      };
+      const subject = new FixedAssetsService(db as never, {} as never);
+      await expect(subject.officeResponsibles(companyId)).resolves.toEqual([]);
+      await expect(subject.setOfficeResponsible(companyId, 'Bureau AG', 'Alex')).rejects.toBeInstanceOf(BadRequestException);
+      expect(sql).not.toHaveBeenCalled();
+      expect(offices).not.toHaveBeenCalled();
+    });
+
+    it('records the shared name as part of a single material creation', async () => {
+      const sql = jest.fn().mockResolvedValue(1);
+      const findCompany = jest.fn().mockResolvedValue({ legalName: 'Cabinet Transparency', tradeName: null });
+      const tx = { ...transaction, $executeRaw: sql };
+      const db = { ...prisma, company: { findUnique: findCompany }, $transaction: (fn: (inner: typeof tx) => unknown) => fn(tx) };
+      const subject = new FixedAssetsService(db as never, {} as never);
+      await expect(subject.create({
+        name: 'Imprimante', category: '2443', location: 'Bureau AG', locationCode: '14',
+        acquiredAt: '2025-01-15', inServiceAt: '2025-01-15', acquisitionCost: '0', residualValue: '0',
+        usefulLifeMonths: 60, quantity: 1, currency: 'USD', officeResponsibleName: 'Alex Exemple',
+      }, companyId, userId)).resolves.toMatchObject({ location: 'Bureau AG' });
+      expect(transaction.fixedAsset.create).toHaveBeenCalledTimes(1);
+      expect(transaction.fixedAsset.updateMany).not.toHaveBeenCalled();
+      expect(sql).toHaveBeenCalledWith(expect.any(Array), companyId, 'bureau ag', 'Alex Exemple');
+    });
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     prisma.company.findUnique.mockReset().mockResolvedValue({ legalName: "Autre société", tradeName: null });

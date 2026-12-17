@@ -330,6 +330,43 @@ export class FixedAssetsService {
     );
   }
 
+  private officeKey(location?: string | null) {
+    return (location ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr');
+  }
+
+  private async writeOfficeResponsible(transaction: Prisma.TransactionClient, companyId: string, location: string | null | undefined, name: string, isCtrs: boolean) {
+    const officeKey = this.officeKey(location);
+    if (!isCtrs || !officeKey) throw new BadRequestException('Choisissez un local du Cabinet Transparency.');
+    const cleanName = name.trim().replace(/\s+/g, ' ') || null;
+    await transaction.$executeRaw`
+      INSERT INTO "FixedAssetOfficeResponsible" ("companyId", "officeKey", "name")
+      VALUES (${companyId}::uuid, ${officeKey}, ${cleanName})
+      ON CONFLICT ("companyId", "officeKey") DO UPDATE SET "name" = EXCLUDED."name"
+    `;
+    return { officeKey, name: cleanName };
+  }
+
+  async officeResponsibles(companyId: string) {
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { tradeName: true, legalName: true } });
+    if (!usesCtrsAssetCode(company)) return [];
+    return this.prisma.$queryRaw<{ officeKey: string; name: string | null }[]>`
+      SELECT "officeKey", "name" FROM "FixedAssetOfficeResponsible" WHERE "companyId" = ${companyId}::uuid
+    `;
+  }
+
+  async setOfficeResponsible(companyId: string, location: string, name: string) {
+    const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { tradeName: true, legalName: true } });
+    const officeKey = this.officeKey(location);
+    if (!usesCtrsAssetCode(company) || !officeKey) throw new BadRequestException('Choisissez un local du Cabinet Transparency.');
+    const offices = await this.prisma.fixedAsset.findMany({
+      where: { companyId, status: { not: 'DISPOSED' }, location: { not: null } },
+      distinct: ['location'],
+      select: { location: true },
+    });
+    if (!offices.some(({ location }) => this.officeKey(location) === officeKey)) throw new NotFoundException('Aucun bien actif dans ce local.');
+    return this.writeOfficeResponsible(this.prisma, companyId, location, name, true);
+  }
+
   async list(companyId: string) {
     const assets = await this.prisma.fixedAsset.findMany({
       where: { companyId },
@@ -492,6 +529,9 @@ export class FixedAssetsService {
             },
           },
         });
+        if (typeof dto.officeResponsibleName === 'string') {
+          await this.writeOfficeResponsible(transaction, companyId, asset.location, dto.officeResponsibleName, automatic);
+        }
         return asset;
       });
     } catch (error) {
@@ -528,10 +568,10 @@ export class FixedAssetsService {
       : dto.locationCode?.trim() || null;
     const recalculateCode = dto.assetNumber !== undefined || dto.category !== undefined ||
       dto.location !== undefined || dto.locationCode !== undefined || dto.quantity !== undefined;
-    const company = recalculateCode ? await this.prisma.company.findUnique({
+    const company = (recalculateCode || typeof dto.officeResponsibleName === 'string') ? await this.prisma.company.findUnique({
       where: { id: companyId }, select: { legalName: true, tradeName: true },
     }) : null;
-    const automaticCode = usesCtrsAssetCode(company);
+    const automaticCode = recalculateCode && usesCtrsAssetCode(company);
     const assetNumber = automaticCode
       ? buildCtrsAssetCode(locationCode, category, requestedQuantity) ?? asset.assetNumber
       : dto.assetNumber?.trim() ?? asset.assetNumber;
@@ -609,6 +649,10 @@ export class FixedAssetsService {
           },
         },
       });
+      if (typeof dto.officeResponsibleName === 'string') {
+        if (asset.status === 'DISPOSED') throw new BadRequestException('Choisissez un bien actif pour modifier le responsable du local.');
+        await this.writeOfficeResponsible(transaction, companyId, location, dto.officeResponsibleName, usesCtrsAssetCode(company));
+      }
       const { photoSize, ...details } = updated;
       return { ...details, hasPhoto: photoSize !== null };
     });
