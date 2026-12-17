@@ -1,5 +1,7 @@
 "use client";
 
+import { getSessionToken } from "@/lib/session";
+
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import Image from "next/image";
 import { buildCtrsAssetCode, usesCtrsAssetCode } from "@/lib/ctrs-asset-code";
@@ -21,7 +23,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { printOfficeAssets, officeAssetsForPrint, previewCtrsAssetUnitCodes, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventoryPrintTitle, inventoryAcquisitionYear, inventoryPrintColumns, inventoryOneLineSize, inventoryConditionTotals, inventoryConditionCode, inventoryVisaLabels } from "@/lib/fixed-asset-office-print";
+import { printOfficeAssets, officeAssetsForPrint, previewCtrsAssetUnitCodes, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventoryPrintTitle, inventoryAcquisitionYear, inventoryPrintColumns, inventoryOneLineSize, inventoryConditionTotals, inventoryConditionCode, inventoryVisaLabels, inventoryLocalResponsible, type InventoryVisaNames } from "@/lib/fixed-asset-office-print";
 import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
@@ -305,6 +307,20 @@ export default function PatrimoinePage() {
     : today.slice(0, 7);
   const { profile: printCompany } = useCompanyProfile();
   const automaticAssetCode = usesCtrsAssetCode(printCompany);
+  const printCompanyId = printCompany?.id;
+  const [officeSignatories, setOfficeSignatories] = useState<{ companyId: string; names: InventoryVisaNames } | null>(null);
+  useEffect(() => {
+    if (!automaticAssetCode || !printCompanyId) return;
+    let cancelled = false;
+    const token = getSessionToken();
+    if (!token) return;
+    void fetch("/api/patrimoine/office-print-signatories", { headers: { Authorization: "Bearer " + token } }).then(async (response) => {
+      if (!response.ok) return;
+      const profile: { companyId: string; names: InventoryVisaNames } = await response.json();
+      if (!cancelled && profile.companyId === printCompanyId && getSessionToken() === token) setOfficeSignatories(profile);
+    }).catch(() => { /* Keep names blank if the protected endpoint is unavailable. */ });
+    return () => { cancelled = true; };
+  }, [automaticAssetCode, printCompanyId]);
   const [assets, setAssets] = useState<FixedAsset[]>([]);
   const [assetSearch, setAssetSearch] = useState("");
   const [assetStatus, setAssetStatus] = useState("");
@@ -907,7 +923,10 @@ export default function PatrimoinePage() {
       const code = unitCodes?.get(asset.id);
       return code ? { ...asset, assetNumber: code } : asset;
     });
-    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les locaux", printRows, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office" })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
+    const signatories = automaticAssetCode && officeView.mode === "office"
+      ? { ...(officeSignatories?.companyId === printCompanyId ? officeSignatories?.names : {}), local: inventoryLocalResponsible(assets.filter((asset) => asset.status !== "DISPOSED" && assetOfficeKey(asset.location) === officeView.key)) }
+      : undefined;
+    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les locaux", printRows, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office", signatories })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
   };
   const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
@@ -1314,12 +1333,12 @@ export default function PatrimoinePage() {
               <input value="USD" readOnly className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">
-              Affecté à
+              {automaticAssetCode ? "Responsable du local" : "Affecté à"}
               <input
                 maxLength={160}
                 value={assignedTo}
                 onChange={(event) => setAssignedTo(event.target.value)}
-                placeholder="Nom du membre du cabinet"
+                placeholder={automaticAssetCode ? "Nom du responsable du local" : "Nom du membre du cabinet"}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"
               />
             </label>
@@ -1587,7 +1606,7 @@ export default function PatrimoinePage() {
             <label className="grid gap-1 text-sm font-medium text-slate-700">Quantité actuelle<input type="number" inputMode="numeric" name="quantity" min={1} max={100000} step={1} required disabled={editingAsset.status === "DISPOSED"} value={editCodeInputs.quantity} onChange={(event) => setEditCodeInputs((previous) => ({ ...previous, quantity: event.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5 disabled:bg-slate-100" /><span className="text-xs font-normal text-slate-500">Les ajustements sont conservés dans l’historique.</span></label>
             <EditAssetCategory initialCategory={editingAsset.category} onCategoryChange={(category) => setEditCodeInputs((previous) => ({ ...previous, category }))} />
             <label className="grid gap-1 text-sm font-medium text-slate-700">N° de série fabricant<input maxLength={120} name="serialNumber" defaultValue={editingAsset.serialNumber ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Affecté à<input maxLength={160} name="assignedTo" defaultValue={editingAsset.assignedTo ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">{automaticAssetCode ? "Responsable du local" : "Affecté à"}<input maxLength={160} name="assignedTo" defaultValue={editingAsset.assignedTo ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Nom du local<input maxLength={160} name="location" defaultValue={editingAsset.location ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Numéro du local<input maxLength={40} name="locationCode" inputMode="numeric" pattern="[0-9]+" value={editCodeInputs.local} onChange={(event) => setEditCodeInputs((previous) => ({ ...previous, local: event.target.value }))} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">État physique<select name="physicalCondition" defaultValue={editingAsset.physicalCondition ?? ""} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>

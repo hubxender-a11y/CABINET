@@ -21,7 +21,18 @@ export function physicalConditionLabel(value?: string | null) {
   return assetPhysicalConditions.find(([code]) => code === value)?.[1] ?? "Non renseigné";
 }
 
-type PrintHeader = { name: string; logo: string; identifiers: string; address: string; filters: string; year: string; singleOffice?: boolean };
+type PrintHeader = { name: string; logo: string; identifiers: string; address: string; filters: string; year: string; singleOffice?: boolean; signatories?: InventoryVisaNames };
+
+export type InventoryVisaNames = { local?: string; administration?: string; managingPartner?: string };
+
+export function inventoryLocalResponsible(rows: readonly { assignedTo?: string | null }[]): string | undefined {
+  const names = new Map<string, string>();
+  for (const row of rows) {
+    const name = row.assignedTo?.trim().replace(/\s+/g, " ");
+    if (name) names.set(name.toLocaleLowerCase("fr"), name);
+  }
+  return names.size === 1 ? names.values().next().value : undefined;
+}
 
 export function officeAssetsForPrint<T extends OfficePrintAsset>(assets: readonly T[], key?: string): T[] {
   return assets.filter(asset => key === undefined || assetOfficeKey(asset.location) === key)
@@ -334,9 +345,14 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     if (grouped) return;
     const visaGrid = add(main,"section");
     visaGrid.className = "inventory-visa";
-    for (const title of Object.values(inventoryVisaLabels)) {
+    for (const key of Object.keys(inventoryVisaLabels) as (keyof InventoryVisaNames)[]) {
       const visa = add(visaGrid,"article");
-      add(visa,"strong",title);
+      add(visa,"strong",inventoryVisaLabels[key]);
+      const name = header.signatories?.[key];
+      if (name) {
+        const label = add(visa,"div",name);
+        label.style.marginTop = "3mm";
+      }
       add(visa,"small","Signature");
     }
   }
