@@ -1331,7 +1331,7 @@ export default function PatrimoinePage() {
               <input name="locationCode" required={automaticAssetCode} value={newLocationCode} onChange={(event) => setNewLocationCode(event.target.value)} inputMode="numeric" pattern="[0-9]+" maxLength={40} placeholder="Ex. 11" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700">État physique
-              <select name="physicalCondition"  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select>
+              <select name="physicalCondition" defaultValue="GOOD" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select>
             </label>
             <label className="space-y-2 text-sm font-medium text-slate-700 sm:col-span-2">
               Observation (facultative)
