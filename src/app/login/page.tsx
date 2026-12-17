@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, ReceiptText, Check, ShieldCheck } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { sessionRole, setSessionToken } from "@/lib/session";
+import { isCabinetWorkspace, preferCabinetWorkspace } from "@/lib/default-workspace";
 
 type WorkspaceChoice = {
   id: string;
@@ -19,6 +20,7 @@ type LoginResponse = {
   requiresCompanySelection?: boolean;
   companies?: WorkspaceChoice[];
   user?: {
+    companyId?: string;
     companyName?: string;
     companyLogoUrl?: string | null;
     role?: string;
@@ -76,7 +78,7 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password, ...(companyId ? { companyId } : {}) }),
       });
       if (result.requiresCompanySelection) {
-        const options = result.companies ?? [];
+        const options = preferCabinetWorkspace(result.companies ?? []);
         if (!options.length) throw new Error("Aucun espace de travail n’est associé à ce compte.");
         setWorkspaces(options);
         setSelectedWorkspaceId(options[0].id);
@@ -84,22 +86,39 @@ export default function LoginPage() {
         return;
       }
       if (!result.accessToken) throw new Error("La session de travail n’a pas été créée.");
+      let accessToken = result.accessToken;
+      const role = result.user?.role ?? sessionRole(accessToken);
+      // The API already authorizes each workspace. Explicit selection always wins.
+      if (!companyId && (role === "PLATFORM_SUPER_ADMIN" || role === "PLATFORM_MANAGING_PARTNER")) {
+        const headers = { Authorization: "Bearer " + accessToken };
+        try {
+          const options = await apiRequest<WorkspaceChoice[]>("/auth/companies", { headers, signal: AbortSignal.timeout(6000) });
+          const cabinet = options.find(isCabinetWorkspace);
+          if (cabinet && cabinet.id !== result.user?.companyId) {
+            const next = await apiRequest<LoginResponse>("/auth/switch-company", {
+              method: "POST", headers, body: JSON.stringify({ companyId: cabinet.id }), signal: AbortSignal.timeout(6000),
+            });
+            if (next.accessToken) accessToken = next.accessToken;
+          }
+        } catch { /* Keep the server-issued session if the preference cannot be applied. */ }
+      }
+
 
       if (
         result.user?.role === "PLATFORM_SUPER_ADMIN" ||
-        sessionRole(result.accessToken) === "PLATFORM_SUPER_ADMIN"
+        sessionRole(accessToken) === "PLATFORM_SUPER_ADMIN"
       ) {
         setPassword("");
-        setSessionToken(result.accessToken);
+        setSessionToken(accessToken);
         router.replace("/platform-admin");
         return;
       }
       if (
         result.user?.role === "PLATFORM_MANAGING_PARTNER" ||
-        sessionRole(result.accessToken) === "PLATFORM_MANAGING_PARTNER"
+        sessionRole(accessToken) === "PLATFORM_MANAGING_PARTNER"
       ) {
         setPassword("");
-        setSessionToken(result.accessToken);
+        setSessionToken(accessToken);
         router.replace("/managing-partner");
         return;
       }
@@ -110,7 +129,7 @@ export default function LoginPage() {
       setPassword("");
       setWorkspaces([]);
       setPendingSession({
-        accessToken: result.accessToken,
+        accessToken,
         workspace: {
           id: companyId ?? "current",
           name: result.user?.companyName || workspace?.name || "Entreprise",
