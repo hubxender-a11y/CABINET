@@ -543,6 +543,10 @@ export class FixedAssetsService {
     if (acquisitionChanged && asset.movements.some((movement) => movement.movementType !== 'ACQUISITION')) {
       throw new ConflictException('La date d’acquisition ne peut plus être modifiée après l’enregistrement de mouvements. Corrigez la fiche en conservant cet historique.');
     }
+    const currencyChanged = dto.currency !== undefined && dto.currency !== asset.currency;
+    if (currencyChanged && (dto.acquisitionCost === undefined || dto.residualValue === undefined)) {
+      throw new BadRequestException("Renseignez les deux montants dans la nouvelle devise.");
+    }
     const acquisitionCost = dto.acquisitionCost ? new Prisma.Decimal(dto.acquisitionCost) : asset.acquisitionCost;
     const residualValue = dto.residualValue ? new Prisma.Decimal(dto.residualValue) : asset.residualValue;
     if (acquisitionCost.lt(0)) throw new BadRequestException('Le coût d’acquisition ne peut pas être négatif.');

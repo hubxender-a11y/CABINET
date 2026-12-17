@@ -7,9 +7,14 @@ import {
   getSessionToken,
   sessionExpiration,
   sessionRole,
+  sessionWorkspaceKey,
+  setSessionToken,
+  shouldRenewSession,
   SESSION_EXPIRED_EVENT,
   subscribeToSession,
 } from "@/lib/session";
+
+import { apiRequest } from "@/lib/api";
 
 const requiresSession = Boolean(process.env.NEXT_PUBLIC_API_URL);
 const getServerSession = () => undefined;
@@ -38,6 +43,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
     getServerSession,
   );
   const expired = useRef(false);
+  const lastActivity = useRef(0);
+  const renewing = useRef<string | null>(null);
+  const finalToken = useRef<string | null>(null);
+  const lastAttempt = useRef({ token: "", at: 0 });
   const isLogin = pathname === "/login";
   const assetOnly = typeof token === "string" && sessionRole(token) === "ASSET_MANAGER";
   const isAssetPage = pathname === "/patrimoine" || pathname.startsWith("/patrimoine/");
@@ -57,6 +66,43 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const timeout = window.setTimeout(() => expireSession(token), Math.max(0, sessionExpiration(token) - Date.now()));
     return () => window.clearTimeout(timeout);
   }, [token]);
+
+  useEffect(() => {
+    if (!requiresSession || isLogin || typeof token !== "string") return;
+    const check = () => {
+      const now = Date.now();
+      if (getSessionToken() !== token || renewing.current || finalToken.current === token ||
+        (lastAttempt.current.token === token && now - lastAttempt.current.at < 30_000) ||
+        !shouldRenewSession(sessionExpiration(token), lastActivity.current, now, !document.hidden)) return;
+      renewing.current = token;
+      lastAttempt.current = { token, at: now };
+      void apiRequest<{ accessToken: string | null }>("/auth/renew", { method: "POST" })
+        .then(({ accessToken }) => {
+          if (getSessionToken() !== token) return;
+          if (typeof accessToken === "string" && sessionExpiration(accessToken) > sessionExpiration(token)) {
+            setSessionToken(accessToken);
+          } else {
+            finalToken.current = token;
+          }
+        })
+        .catch(() => { /* A temporary network failure must not end the current session. */ })
+        .finally(() => { if (renewing.current === token) renewing.current = null; });
+    };
+    const onActivity = (event: Event) => {
+      if (!event.isTrusted) return;
+      lastActivity.current = Date.now();
+      check();
+    };
+    const events = ["pointerdown", "keydown", "input", "wheel", "touchstart"];
+    for (const event of events) window.addEventListener(event, onActivity, { passive: true });
+    document.addEventListener("visibilitychange", check);
+    const interval = window.setInterval(check, 20_000);
+    return () => {
+      for (const event of events) window.removeEventListener(event, onActivity);
+      document.removeEventListener("visibilitychange", check);
+      window.clearInterval(interval);
+    };
+  }, [isLogin, token]);
 
   useEffect(() => {
     if (!requiresSession || token === undefined || token === expiredSession) return;
@@ -83,7 +129,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   if (!requiresSession) return children;
   if ((!assetOnly || isAssetPage) && (isLogin ? token === null : typeof token === "string")) {
-    return <Fragment key={typeof token === "string" ? token : "login"}>{children}</Fragment>;
+    return <Fragment key={typeof token === "string" ? sessionWorkspaceKey(token) : "login"}>{children}</Fragment>;
   }
   return (
     <div role="status" className="flex min-h-screen items-center justify-center text-sm text-slate-500">

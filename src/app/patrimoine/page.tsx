@@ -539,6 +539,20 @@ export default function PatrimoinePage() {
     const removePhoto = formData.get("removePhoto") === "on";
     const updatedQuantity = formData.has("quantity") ? Number(formData.get("quantity")) : editingAsset.quantity;
     const selectedCategory = String(formData.get("category") ?? "").trim();
+    const editedAcquisitionCost = String(formData.get("acquisitionCost") ?? "").trim();
+    const editedResidualValue = String(formData.get("residualValue") ?? "").trim();
+    const historicCurrency = editingAsset.currency !== "USD";
+    const enterUsd = historicCurrency && editedAcquisitionCost !== "";
+    if (historicCurrency && !enterUsd && editedResidualValue !== "") {
+      setSaving(false);
+      setError("Saisissez aussi le coût d’acquisition en USD.");
+      return;
+    }
+    if (enterUsd && Number(editingAsset.residualValue) > 0 && editedResidualValue === "") {
+      setSaving(false);
+      setError("Saisissez la valeur résiduelle en USD ou 0 si elle ne s’applique pas.");
+      return;
+    }
     const localCode = String(formData.get("locationCode") ?? "").trim();
     const updatedCode = automaticAssetCode
       ? buildCtrsAssetCode(localCode, selectedCategory, updatedQuantity) ?? editingAsset.assetNumber
@@ -552,8 +566,9 @@ export default function PatrimoinePage() {
         ...(formData.has("serialNumber") ? { serialNumber: String(formData.get("serialNumber") ?? "").trim() } : {}),
         acquisitionYear: Number(formData.get("acquisitionYear")),
         inServiceAt: String(formData.get("inServiceAt") ?? ""),
-        ...(String(formData.get("acquisitionCost") ?? "").trim() ? { acquisitionCost: String(formData.get("acquisitionCost")).trim() } : {}),
-        ...(String(formData.get("residualValue") ?? "").trim() ? { residualValue: String(formData.get("residualValue")).trim() } : {}),
+        ...(enterUsd ? { acquisitionCost: editedAcquisitionCost, residualValue: editedResidualValue || "0", currency: "USD" } :
+          editedAcquisitionCost !== "" && editedAcquisitionCost !== String(editingAsset.acquisitionCost) ? { acquisitionCost: editedAcquisitionCost } : {}),
+        ...(!historicCurrency && editedResidualValue !== "" && editedResidualValue !== String(editingAsset.residualValue) ? { residualValue: editedResidualValue } : {}),
         usefulLifeMonths: Number(formData.get("usefulLifeMonths")),
         assignedTo: String(formData.get("assignedTo") ?? "").trim(),
         location: String(formData.get("location") ?? "").trim(),
@@ -1572,13 +1587,14 @@ export default function PatrimoinePage() {
             <label className="grid gap-1 text-sm font-medium text-slate-700">État physique<select name="physicalCondition" defaultValue={editingAsset.physicalCondition ?? ""} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5"><option value="">Non renseigné</option>{assetPhysicalConditions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Année d’acquisition<input required type="number" inputMode="numeric" min="1000" max={today ? Number(today.slice(0, 4)) : undefined} step="1" name="acquisitionYear" defaultValue={editingAsset.acquiredAt.slice(0, 4)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Mise en service<input required type="date" max={today || undefined} name="inServiceAt" defaultValue={editingAsset.inServiceAt.slice(0, 10)} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Coût d’acquisition<input type="number" min="0" step="0.01" name="acquisitionCost" disabled={editingAsset.currency !== "USD"} defaultValue={editingAsset.currency === "USD" ? editingAsset.acquisitionCost : ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Valeur résiduelle<input type="number" min="0" step="0.01" name="residualValue" disabled={editingAsset.currency !== "USD"} defaultValue={editingAsset.currency === "USD" ? editingAsset.residualValue : ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Coût d’acquisition (USD)<input type="number" min="0" step="0.01" name="acquisitionCost" inputMode="decimal" defaultValue={editingAsset.currency === "USD" ? editingAsset.acquisitionCost : ""} className="rounded-xl border border-slate-200 px-3 py-2.5" />{editingAsset.currency !== "USD" && <span className="text-xs font-normal text-slate-500">Montant actuel : {formatAmount(editingAsset.acquisitionCost, editingAsset.currency)}. Saisis le nouveau montant en USD. Sans saisie, le montant et la devise restent inchangés.</span>}</label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Valeur résiduelle (USD)<input type="number" min="0" step="0.01" name="residualValue" inputMode="decimal" defaultValue={editingAsset.currency === "USD" ? editingAsset.residualValue : ""} className="rounded-xl border border-slate-200 px-3 py-2.5" />{editingAsset.currency !== "USD" && Number(editingAsset.residualValue) > 0 && <span className="text-xs font-normal text-slate-500">Valeur actuelle : {formatAmount(editingAsset.residualValue, editingAsset.currency)}.</span>}</label>
             <label className="grid gap-1 text-sm font-medium text-slate-700">Durée d’utilisation (mois)<input required type="number" min="12" max="600" step="1" name="usefulLifeMonths" defaultValue={editingAsset.usefulLifeMonths} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">Devise<input readOnly value={editingAsset.currency === "USD" ? "USD" : "Devise historique (montants conservés)"} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">Devise<input readOnly value={editingAsset.currency === "USD" ? "USD" : editingAsset.currency + " (historique ; nouvelle saisie en USD)"} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Observation<textarea maxLength={1000} rows={3} name="notes" defaultValue={editingAsset.notes ?? ""} className="rounded-xl border border-slate-200 px-3 py-2.5" /></label>
             <label className="grid gap-1 text-sm font-medium text-slate-700 sm:col-span-2">Photo du matériel · JPG ou PNG, 2 Mo max<input type="file" name="photo" accept="image/jpeg,image/png" className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />{editingAsset.hasPhoto && <span className="text-xs text-slate-500">Une photo est déjà enregistrée. La nouvelle la remplacera.</span>}</label>
             {editingAsset.hasPhoto && <label className="flex items-center gap-2 text-sm text-slate-600 sm:col-span-2"><input type="checkbox" name="removePhoto" /> Supprimer la photo actuelle</label>}
+            {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}</p>}
             <div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={() => setEditingAsset(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm">Annuler</button><button type="submit" disabled={saving} className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">{saving ? "Enregistrement…" : "Enregistrer les modifications"}</button></div>
           </form>
         </div>

@@ -3,8 +3,20 @@ import { JwtService } from '@nestjs/jwt';
 import { compare } from 'bcryptjs';
 import { PrismaService } from '../database/prisma.service';
 import { LoginDto } from './auth.dto';
+import type { AuthenticatedUser } from './authenticated-user';
 
 export const ACCESS_TOKEN_LIFETIME = '1h';
+const ACCESS_SECONDS = 60 * 60;
+const MAX_SESSION_SECONDS = 8 * ACCESS_SECONDS;
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+function startedAt(token: Pick<AuthenticatedUser, 'iat' | 'sessionStartedAt'>) {
+  const value = token.sessionStartedAt ?? token.iat;
+  if (!value || !Number.isSafeInteger(value) || value > nowSeconds()) {
+    throw new UnauthorizedException('Session invalide.');
+  }
+  return value;
+}
 
 @Injectable()
 export class AuthService {
@@ -171,7 +183,24 @@ export class AuthService {
     }));
   }
 
-  async switchCompany(userId: string, companyId: string) {
+  async renew(user: AuthenticatedUser) {
+    const now = nowSeconds();
+    const start = startedAt(user);
+    if (!user.exp || user.exp <= now) throw new UnauthorizedException('Session expirée.');
+    const duration = Math.min(ACCESS_SECONDS, start + MAX_SESSION_SECONDS - now);
+    if (duration <= 0) throw new UnauthorizedException('Session expirée.');
+    // Keep the current token if it already reaches the absolute session limit.
+    if (now + duration <= user.exp) return { accessToken: null };
+    return {
+      accessToken: await this.jwt.signAsync({
+        sub: user.sub, email: user.email, name: user.name,
+        companyId: user.companyId, role: user.role, sessionStartedAt: start,
+      }, { expiresIn: duration }),
+    };
+  }
+
+  async switchCompany(userId: string, companyId: string, currentSession?: AuthenticatedUser) {
+    const start = currentSession ? startedAt(currentSession) : nowSeconds();
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, email: true, name: true, isActive: true, isPlatformAdmin: true, platformRole: true },
@@ -187,7 +216,7 @@ export class AuthService {
         companyId: company.id,
         role: 'PLATFORM_SUPER_ADMIN',
         company,
-      });
+      }, start);
     }
     if (user.platformRole === 'PLATFORM_MANAGING_PARTNER') {
       const company = await this.prisma.company.findUnique({
@@ -199,7 +228,7 @@ export class AuthService {
         companyId: company.id,
         role: 'PLATFORM_MANAGING_PARTNER',
         company,
-      });
+      }, start);
     }
     const membership = await this.prisma.companyMembership.findFirst({
       where: { userId, companyId, isActive: true, user: { isActive: true }, company: { isActive: true } },
@@ -212,7 +241,7 @@ export class AuthService {
     if (!membership) {
       throw new UnauthorizedException('Cet espace n’est pas autorisé pour ce compte.');
     }
-    return this.issueSession(user, membership);
+    return this.issueSession(user, membership, start);
   }
 
   private async issueSession(
@@ -222,19 +251,23 @@ export class AuthService {
       role: import('@prisma/client').UserRole;
       company: { legalName: string; tradeName: string | null; logoUrl: string | null };
     },
+    start = nowSeconds(),
   ) {
+    const duration = Math.min(ACCESS_SECONDS, start + MAX_SESSION_SECONDS - nowSeconds());
+    if (duration <= 0) throw new UnauthorizedException('Session expirée.');
     const accessToken = await this.jwt.signAsync({
       sub: user.id,
       email: user.email,
       name: user.name,
       companyId: membership.companyId,
       role: membership.role,
-    });
+      sessionStartedAt: start,
+    }, { expiresIn: duration });
 
     return {
       accessToken,
       tokenType: 'Bearer',
-      expiresIn: ACCESS_TOKEN_LIFETIME,
+      expiresIn: duration === ACCESS_SECONDS ? ACCESS_TOKEN_LIFETIME : duration,
       user: {
         id: user.id,
         email: user.email,

@@ -1,7 +1,7 @@
 import { UserRole } from '@prisma/client';
 
 const managingPartnerRoutes = new Map<string, Set<string>>([
-  ['AuthController', new Set(['me'])],
+  ['AuthController', new Set(['me', 'renew'])],
   ['CompanyController', new Set(['get'])],
   ['DashboardController', new Set(['getMonthlyReport'])],
   [
@@ -28,7 +28,7 @@ export function isManagingPartnerRouteAllowed(
 
 const globalManagingPartnerRoutes = new Map<string, Set<string>>([
   ['ManagingPartnerController', new Set(['overview'])],
-  ['AuthController', new Set(['me', 'companies', 'switchCompany'])],
+  ['AuthController', new Set(['me', 'companies', 'switchCompany', 'renew'])],
   ['CompanyController', new Set(['get'])],
   ['DashboardController', new Set(['getOverview', 'getMonthlyReport'])],
   ['CustomersController', new Set(['list', 'statement', 'listDocuments', 'documentContent'])],

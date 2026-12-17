@@ -44,7 +44,11 @@ export class JwtAuthGuard implements CanActivate {
     } catch {
       throw new UnauthorizedException('Session expirée ou invalide.');
     }
-    if (!payload.sub || !payload.companyId) {
+    const sessionStart = payload.sessionStartedAt ?? payload.iat;
+    const now = Math.floor(Date.now() / 1000);
+    if (!payload.sub || !payload.companyId || !sessionStart ||
+        !Number.isSafeInteger(sessionStart) || sessionStart > now ||
+        sessionStart + 8 * 60 * 60 <= now) {
       throw new UnauthorizedException('Session invalide.');
     }
 
@@ -75,7 +79,7 @@ export class JwtAuthGuard implements CanActivate {
       });
       if (!company?.isActive) throw new UnauthorizedException('Session invalide ou entreprise archivée.');
       setRequestCompanyId(payload.companyId);
-      if (!payload.iat || user.passwordChangedAt.getTime() > payload.iat * 1000 + 1000) {
+      if (user.passwordChangedAt.getTime() > sessionStart * 1000 + 1000) {
         throw new UnauthorizedException('Le mot de passe a changé. Reconnectez-vous.');
       }
       (request as AuthenticatedRequest).user = {

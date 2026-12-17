@@ -1,5 +1,5 @@
 const allowed: Readonly<Record<string, readonly string[]>> = {
-  AuthController: ['me', 'companies', 'switchCompany'],
+  AuthController: ['me', 'companies', 'switchCompany', 'renew'],
   CompanyController: ['get'],
   FixedAssetsController: ['list', 'listInventories', 'listInventoryArchives', 'report', 'photo', 'create', 'update', 'remove'],
 };

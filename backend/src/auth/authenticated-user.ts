@@ -10,6 +10,8 @@ export type AuthenticatedUser = {
   platformAdmin?: boolean;
   globalManagingPartner?: boolean;
   iat?: number;
+  exp?: number;
+  sessionStartedAt?: number;
 };
 
 export type AuthenticatedRequest = Request & {

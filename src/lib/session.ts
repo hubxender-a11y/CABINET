@@ -50,3 +50,19 @@ export function sessionExpiration(token: string) {
     return 0;
   }
 }
+
+export function sessionWorkspaceKey(token: string) {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { sub, companyId, role } = JSON.parse(atob(payload));
+    if ([sub, companyId, role].every(value => typeof value === "string" && value)) {
+      return JSON.stringify([sub, companyId, role]);
+    }
+  } catch { /* Keep an invalid token isolated. */ }
+  return token;
+}
+
+export function shouldRenewSession(expiresAt: number, lastActivity: number, now: number, visible: boolean) {
+  return visible && expiresAt > now && expiresAt - now <= 3 * 60_000 &&
+    lastActivity > 0 && lastActivity <= now && now - lastActivity < 15 * 60_000;
+}

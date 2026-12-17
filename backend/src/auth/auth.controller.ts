@@ -32,7 +32,14 @@ export class AuthController {
     @Body() dto: SwitchCompanyDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.auth.switchCompany(request.user!.sub, dto.companyId);
+    return this.auth.switchCompany(request.user!.sub, dto.companyId, request.user!);
+  }
+
+  @Post('renew')
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Renew an active, unexpired session for the same workspace' })
+  renew(@Req() request: AuthenticatedRequest) {
+    return this.auth.renew(request.user!);
   }
 
   @Get('me')

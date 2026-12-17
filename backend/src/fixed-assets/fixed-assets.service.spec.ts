@@ -72,6 +72,31 @@ describe('FixedAssetsService', () => {
     jest.useRealTimers();
   });
 
+  it('does not relabel a historical amount as USD without a fresh entry', async () => {
+    prisma.fixedAsset.findFirst.mockResolvedValue({
+      ...asset, currency: 'CDF', acquisitionCost: new Prisma.Decimal('120000'), residualValue: new Prisma.Decimal('1000'),
+    });
+    await expect(service.update(assetId, { currency: 'USD' }, companyId, userId)).rejects.toBeInstanceOf(BadRequestException);
+    expect(transaction.fixedAsset.update).not.toHaveBeenCalled();
+  });
+
+  it('records an explicitly entered USD cost without converting the historical amount', async () => {
+    prisma.fixedAsset.findFirst.mockResolvedValue({
+      ...asset, currency: 'CDF', acquisitionCost: new Prisma.Decimal('120000'), residualValue: new Prisma.Decimal('1000'),
+    });
+    transaction.fixedAsset.update.mockResolvedValue({ ...asset, currency: 'USD' });
+    await service.update(assetId, { currency: 'USD', acquisitionCost: '85.75', residualValue: '0' }, companyId, userId);
+    expect(transaction.fixedAsset.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ currency: 'USD', acquisitionCost: new Prisma.Decimal('85.75'), residualValue: new Prisma.Decimal('0') }),
+    }));
+    expect(transaction.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ details: expect.objectContaining({
+        before: expect.objectContaining({ currency: 'CDF', acquisitionCost: '120000' }),
+        after: expect.objectContaining({ currency: 'USD', acquisitionCost: '85.75' }),
+      }) }),
+    }));
+  });
+
   it('scopes the register by company and calculates capped linear depreciation', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2025-07-15T12:00:00.000Z'));
     prisma.fixedAsset.findMany.mockResolvedValue([asset]);
