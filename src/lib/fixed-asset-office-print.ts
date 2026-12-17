@@ -297,7 +297,6 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
         }
       }
     }
-    if (assets.some(asset => asset.currency && asset.currency !== "USD")) add(main, "p", "Les anciennes valeurs dans une autre devise ne sont pas reprises dans les montants USD.");
     const recap = add(main,"div");
     recap.className = "inventory-condition-totals";
     add(recap,"strong","Quantités par état :");
