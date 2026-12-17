@@ -200,7 +200,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   printWindow.opener = null;
   const doc = printWindow.document;
   doc.documentElement.lang = "fr";
-  const title = inventorySheetTitle(header.year);
+  const title = inventorySheetTitle(header.year).toLocaleUpperCase("fr");
   doc.title = title;
   function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, value?: string) {
     const element = doc.createElement(tag);
@@ -249,7 +249,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     add(company,"strong",header.name);
     if(header.identifiers) add(company,"p",header.identifiers);
     if(header.address) add(company,"p",header.address);
-    if (showGeneralTitle) add(company, "p", "Inventaire général du patrimoine").className = "inventory-general-title";
+    if (showGeneralTitle) add(company, "p", "INVENTAIRE GÉNÉRAL DU PATRIMOINE").className = "inventory-general-title";
     add(main,"h1",title);
     const locationCodes = [...new Set(assets.map(asset => asset.locationCode?.trim()).filter(Boolean))];
     const localMeta = add(main, "div");
