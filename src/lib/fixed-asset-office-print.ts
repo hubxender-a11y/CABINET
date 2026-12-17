@@ -338,7 +338,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     }
     const recap = add(main,"div");
     recap.className = "inventory-condition-totals";
-    add(recap,"strong","Quantités par état :");
+    add(recap,"strong","état :");
     for (const item of inventoryConditionTotals(assets)) {
       if ((item.code === "M" || item.code === "NR") && !item.quantity) continue;
       add(recap,"span","(" + item.code + ") " + item.label + " : " + item.quantity);
