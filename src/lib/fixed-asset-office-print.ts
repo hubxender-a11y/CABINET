@@ -109,6 +109,55 @@ export function inventoryPrintColumns(codes: readonly string[], includeLocal: bo
   return { columns, code: columns[2], value: columns.at(-2)! };
 }
 
+type InventoryColumnRule = { min: number; max: number; weight: number; inline?: boolean; mono?: boolean; size?: number };
+
+export function officeInventoryColumnWidths(headers: readonly string[], rows: readonly (readonly (string | number)[])[], includeLocal: boolean) {
+  const rules: InventoryColumnRule[] = [
+    { min: 4, max: 7, weight: 0.4, inline: true },
+    { min: 17, max: 43, weight: 1.5 },
+    { min: 13, max: 34, weight: 1.4, inline: true, mono: true },
+    { min: 6, max: 10, weight: 0.5, inline: true },
+    { min: 9, max: 17, weight: 0.9 },
+    ...(includeLocal ? [{ min: 9, max: 18, weight: 0.8 }] : []),
+    { min: 12, max: 14, weight: 0.5, inline: true, size: 8 },
+    { min: 9, max: 23, weight: 1.2, inline: true, mono: true },
+    { min: 9, max: 24, weight: 1 },
+  ];
+  const asPercent = (units: number, points: number) =>
+    (units * points * 25.4 / 72 + INVENTORY_CELL_INSET_MM) * 100 / INVENTORY_PRINT_WIDTH_MM;
+  const aims = rules.map((rule, index) => {
+    let target = asPercent(headers[index].length * 0.56, rule.size ?? 9);
+    for (const row of rows) {
+      const content = String(row[index] ?? "");
+      const units = rule.mono ? inventoryInlineUnits(content) : [...content].length * 0.53;
+      target = Math.max(target, asPercent(units, rule.size ?? 9));
+    }
+    return Math.min(rule.max, Math.max(rule.min, target));
+  });
+  const widths = rules.map(rule => rule.min);
+  const fill = (limits: readonly number[], share = 1) => {
+    let remaining = (100 - widths.reduce((a, b) => a + b, 0)) * share;
+    while (remaining > 0.00001) {
+      const weights = rules.map((rule, i) => limits[i] - widths[i] > 0.00001 ? rule.weight * (limits[i] - widths[i]) : 0);
+      const total = weights.reduce((a, b) => a + b, 0);
+      if (!total) break;
+      const before = remaining;
+      for (const [i, weight] of weights.entries()) {
+        if (!weight) continue;
+        const grant = Math.min(limits[i] - widths[i], before * weight / total);
+        widths[i] += grant;
+        remaining -= grant;
+      }
+    }
+  };
+  // Fit codes and figures first; give the rest to the columns that need room.
+  fill(aims.map((width, i) => rules[i].inline ? width : widths[i]), 0.72);
+  fill(aims);
+  fill(widths.map((width, i) => i === 1 ? rules[i].max : width));
+  fill(rules.map(rule => rule.max));
+  return widths;
+}
+
 export function inventoryOneLineSize(text: string, widthPercent: number, maxPointSize: number) {
   const availablePoints = (INVENTORY_PRINT_WIDTH_MM * widthPercent / 100 - INVENTORY_CELL_INSET_MM) * 72 / 25.4;
   // Monospace glyphs fit within the print cell, including long unbroken codes.
@@ -210,42 +259,42 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     if(header.filters) add(main,"p",header.filters);
     const table = add(main,"table");
     const locationsInRows = locationCodes.length > 1;
-    const group = add(table,"colgroup");
-    const localCodeSizing = !locationsInRows;
-    const layout = inventoryPrintColumns(assets.map(asset => asset.assetNumber), locationsInRows, localCodeSizing);
-    for (const width of layout.columns) add(group,"col").style.width = width + "%";
-    const heads = add(add(table,"thead"),"tr");
     const names = ["N°", "Désignation de l’article", "Code du bien", "Quantité", "État",
       ...(locationsInRows ? ["Local"] : []), "Année d’acquisition",
       "Valeur (USD)", "Observation"];
+    const rows = assets.map((asset, index) => {
+      const local = [asset.locationCode?.trim(), asset.location?.trim()].filter(Boolean).join(" · ") || "—";
+      return [index+1, asset.name, asset.assetNumber, asset.quantity, asset.physicalCondition ? "(" + inventoryConditionCode(asset.physicalCondition) + ") " + physicalConditionLabel(asset.physicalCondition) : "Non renseigné",
+        ...(locationsInRows ? [local] : []), inventoryAcquisitionYear(asset.acquiredAt),
+        acquisitionCostLabel(asset), shortInventoryObservation(asset.notes)];
+    });
+    const columns = officeInventoryColumnWidths(names, rows, locationsInRows);
+    const group = add(table,"colgroup");
+    for (const width of columns) add(group,"col").style.width = width + "%";
+    const heads = add(add(table,"thead"),"tr");
     for (const name of names) {
       const cell = add(heads,"th",name);
       cell.scope = "col";
       if (name === "Code du bien" || name === "Année d’acquisition" || name === "Valeur (USD)") {
         cell.className = "inventory-inline";
-        if (name !== "Code du bien" || !localCodeSizing) cell.style.fontSize = "8pt";
+        if (name !== "Code du bien") cell.style.fontSize = "8pt";
       }
     }
     const body = add(table,"tbody");
-    for (const [index,asset] of assets.entries()) {
+    for (const values of rows) {
       const row = add(body,"tr");
-      const local = [asset.locationCode?.trim(), asset.location?.trim()].filter(Boolean).join(" · ") || "—";
-      const values = [index+1, asset.name, asset.assetNumber, asset.quantity, asset.physicalCondition ? "(" + inventoryConditionCode(asset.physicalCondition) + ") " + physicalConditionLabel(asset.physicalCondition) : "Non renseigné",
-        ...(locationsInRows ? [local] : []), inventoryAcquisitionYear(asset.acquiredAt),
-        acquisitionCostLabel(asset), shortInventoryObservation(asset.notes)];
       for (const [column,value] of values.entries()) {
         const cell = add(row,"td",String(value));
         if (names[column] === "Quantité" || names[column].startsWith("Valeur (")) cell.className = "numeric";
         if (names[column] === "Code du bien") {
           cell.className = "inventory-inline inventory-inline-code";
-          cell.style.fontSize = inventoryOneLineSize(String(value), layout.code, localCodeSizing ? OFFICE_PRINT_CODE_POINT_SIZE : 8.5);
+          cell.style.fontSize = inventoryOneLineSize(String(value), columns[column], OFFICE_PRINT_CODE_POINT_SIZE);
         }
         if (names[column] === "Année d’acquisition") cell.className = "inventory-inline inventory-inline-year";
         if (names[column] === "Valeur (USD)") {
           cell.className = "numeric inventory-inline inventory-inline-value";
-          cell.style.fontSize = inventoryOneLineSize(String(value), layout.value, 8);
+          cell.style.fontSize = inventoryOneLineSize(String(value), columns[column], 9);
         }
-        if (names[column] === "Observation") cell.style.maxWidth = "35mm";
       }
     }
     if (assets.some(asset => asset.currency && asset.currency !== "USD")) add(main, "p", "Les anciennes valeurs dans une autre devise ne sont pas reprises dans les montants USD.");
