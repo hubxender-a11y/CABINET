@@ -918,7 +918,7 @@ export default function PatrimoinePage() {
   const printCurrentList = () => {
     if (!today) return;
     // Derive only the printed codes from the full register, so filtering does not renumber a row.
-    const unitCodes = automaticAssetCode ? previewCtrsAssetUnitCodes(officeAssetsForPrint(assets)) : undefined;
+    const unitCodes = automaticAssetCode ? previewCtrsAssetUnitCodes(assets) : undefined;
     const printRows = printAssets.map(asset => {
       const code = unitCodes?.get(asset.id);
       return code ? { ...asset, assetNumber: code } : asset;

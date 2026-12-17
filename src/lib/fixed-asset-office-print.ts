@@ -39,16 +39,17 @@ export function officeAssetsForPrint<T extends OfficePrintAsset>(assets: readonl
     .sort((a,b) => a.assetNumber.localeCompare(b.assetNumber, "fr", { numeric: true }));
 }
 
-// Preview only: use the full ordered register before selecting a local or applying filters.
-export function previewCtrsAssetUnitCodes<T extends { id: string; assetNumber: string; quantity: number }>(rows: readonly T[]): ReadonlyMap<string, string> {
-  const nextByPrefix = new Map<string, number>();
+// Preview only: use the full register in grouped print order before applying any filters.
+export function previewCtrsAssetUnitCodes<T extends OfficePrintAsset & { id: string }>(rows: readonly T[]): ReadonlyMap<string, string> {
+  const nextByAccount = new Map<string, number>();
   const preview = new Map<string, string>();
   const formatUnit = (unit: number) => String(unit).padStart(2, "0");
-  for (const asset of rows) {
-    const match = /^(CTRS\/01\/\d+\/\d+(?:\.\d+)*)\/\d+$/.exec(asset.assetNumber);
+  const ordered = officePrintBlocks(officeAssetsForPrint(rows)).flatMap(block => block.assets);
+  for (const asset of ordered) {
+    const match = /^(CTRS\/01\/\d+\/(\d+(?:\.\d+)*))\/\d+$/.exec(asset.assetNumber);
     if (!match || !Number.isSafeInteger(asset.quantity) || asset.quantity < 1 || asset.quantity > 100000 || preview.has(asset.id)) continue;
-    const prefix = match[1];
-    const start = nextByPrefix.get(prefix) ?? 1;
+    const [, prefix, account] = match;
+    const start = nextByAccount.get(account) ?? 1;
     const end = start + asset.quantity - 1;
     if (!Number.isSafeInteger(end + 1)) continue;
     const first = formatUnit(start);
@@ -57,7 +58,7 @@ export function previewCtrsAssetUnitCodes<T extends { id: string; assetNumber: s
       ...Array.from({ length: asset.quantity - 2 }, (_, index) => formatUnit(start + index + 2)),
     ].join(", ");
     preview.set(asset.id, prefix + "/" + suffix);
-    nextByPrefix.set(prefix, end + 1);
+    nextByAccount.set(account, end + 1);
   }
   return preview;
 }
@@ -203,7 +204,7 @@ export function inventoryOneLineSize(text: string, widthPercent: number, maxPoin
   return Math.min(maxPointSize, Math.floor(10 * availablePoints / Math.max(units, 1)) / 10) + "pt";
 }
 
-function officePrintBlocks(assets: readonly OfficePrintAsset[]) {
+function officePrintBlocks<T extends OfficePrintAsset>(assets: readonly T[]) {
   const knownCodes = new Map<string, Set<string>>();
   for (const asset of assets) {
     const name = assetOfficeKey(asset.location);
@@ -213,7 +214,7 @@ function officePrintBlocks(assets: readonly OfficePrintAsset[]) {
     codes.add(code);
     knownCodes.set(name, codes);
   }
-  const blocks = new Map<string, { label: string; assets: OfficePrintAsset[] }>();
+  const blocks = new Map<string, { label: string; assets: T[] }>();
   for (const asset of assets) {
     const name = assetOfficeKey(asset.location);
     const known = knownCodes.get(name);
