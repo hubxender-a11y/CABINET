@@ -51,6 +51,25 @@ export class FixedAssetsController {
     return this.assets.setOfficeResponsible(request.user!.companyId, dto.office, dto.name);
   }
 
+  @Get('intake-removals/:sourceId')
+  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER)
+  intakeRemovals(
+    @Param('sourceId', new ParseUUIDPipe()) sourceId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.assets.intakeRemovals(request.user!.companyId, sourceId);
+  }
+
+  @Delete('intake-removals/:sourceId/:code')
+  @Roles(UserRole.COMPANY_ADMIN, UserRole.ACCOUNTANT, UserRole.FINANCE_MANAGER)
+  removeIntakeRow(
+    @Param('sourceId', new ParseUUIDPipe()) sourceId: string,
+    @Param('code') code: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.assets.removeIntakeRow(request.user!.companyId, sourceId, code);
+  }
+
   @Get('inventories')
   listInventories(@Req() request: AuthenticatedRequest) {
     return this.assets.listInventories(request.user!.companyId);

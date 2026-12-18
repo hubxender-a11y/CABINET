@@ -105,6 +105,7 @@ model Company {
   customerDocuments     CustomerDocument[]
   fixedAssets           FixedAsset[]
   assetOfficeResponsibles FixedAssetOfficeResponsible[]
+  fixedAssetIntakeRemovals FixedAssetIntakeRemoval[]
   fixedAssetRegistryCounter FixedAssetRegistryCounter?
   fixedAssetMovements   FixedAssetMovement[]
   fixedAssetInventories FixedAssetInventory[]
@@ -396,6 +397,16 @@ model FixedAssetOfficeResponsible {
   company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@id([companyId, officeKey])
+}
+
+model FixedAssetIntakeRemoval {
+  companyId String   @db.Uuid
+  sourceId  String   @db.Uuid
+  code      String   @db.VarChar(20)
+  removedAt DateTime @default(now())
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, sourceId, code])
 }
 
 model FixedAssetMovement {

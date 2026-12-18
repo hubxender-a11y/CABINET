@@ -330,6 +330,45 @@ export class FixedAssetsService {
     );
   }
 
+  private async requireIntakeSource(companyId: string, sourceId: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id: companyId }, select: { tradeName: true, legalName: true },
+    });
+    if (!usesCtrsAssetCode(company)) throw new NotFoundException('Relevé patrimonial introuvable.');
+    const source = await this.prisma.archiveDocument.findFirst({
+      where: { id: sourceId, companyId, deletedAt: null },
+      select: { originalName: true, title: true },
+    });
+    const normalize = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!source || !/\.xlsx$/i.test(source.originalName) ||
+        (!normalize(source.originalName).includes('FICHEDESIMMO') &&
+         normalize(source.title) !== 'CABINETTRANSPARENCYMATBUREAU')) {
+      throw new NotFoundException('Relevé patrimonial introuvable.');
+    }
+  }
+
+  async intakeRemovals(companyId: string, sourceId: string) {
+    await this.requireIntakeSource(companyId, sourceId);
+    const removed = await this.prisma.$queryRaw<{ code: string }[]>`
+      SELECT "code" FROM "FixedAssetIntakeRemoval"
+      WHERE "companyId" = ${companyId}::uuid AND "sourceId" = ${sourceId}::uuid
+    `;
+    return removed.map(({ code }) => code);
+  }
+
+  async removeIntakeRow(companyId: string, sourceId: string, code: string) {
+    if (!/^CTRS-INV-2026-(?:0[1-9]|1[0-9]|2[0-5])-(?!000)[0-9]{3}$/.test(code)) {
+      throw new BadRequestException('Cette référence ne correspond pas à une fiche à compléter.');
+    }
+    await this.requireIntakeSource(companyId, sourceId);
+    await this.prisma.$executeRaw`
+      INSERT INTO "FixedAssetIntakeRemoval" ("companyId", "sourceId", "code")
+      VALUES (${companyId}::uuid, ${sourceId}::uuid, ${code})
+      ON CONFLICT ("companyId", "sourceId", "code") DO NOTHING
+    `;
+    return { code, removed: true };
+  }
+
   private officeKey(location?: string | null) {
     return (location ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('fr');
   }

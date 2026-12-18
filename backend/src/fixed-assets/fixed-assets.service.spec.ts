@@ -48,6 +48,49 @@ describe('FixedAssetsService', () => {
   };
   let service: FixedAssetsService;
 
+  describe('permanent removals of intake rows', () => {
+    const sourceId = 'ab3cb54a-4a6a-421f-94ce-540262ec9ae3';
+    const code = 'CTRS-INV-2026-01-004';
+    const setup = () => {
+      const stored = new Set<string>();
+      const db = {
+        company: { findUnique: jest.fn().mockResolvedValue({ legalName: 'Cabinet Transparency', tradeName: null }) },
+        archiveDocument: { findFirst: jest.fn().mockResolvedValue({ originalName: 'FICHE DES IMMO.xlsx', title: 'Inventaire' }) },
+        $executeRaw: jest.fn(async (_sql, company: string, source: string, key: string) => {
+          stored.add(JSON.stringify([company, source, key])); return 1;
+        }),
+        $queryRaw: jest.fn(async (_sql, company: string, source: string) =>
+          [...stored].map(entry => JSON.parse(entry) as string[])
+            .filter(([c, s]) => c === company && s === source).map(([, , key]) => ({ code: key }))),
+        fixedAsset: { delete: jest.fn() },
+      };
+      return { db, subject: new FixedAssetsService(db as never, {} as never) };
+    };
+
+    it('stores one exclusion for the company and source and reads it in a fresh session', async () => {
+      const { db, subject } = setup();
+      await expect(subject.intakeRemovals(companyId, sourceId)).resolves.toEqual([]);
+      await expect(subject.removeIntakeRow(companyId, sourceId, code)).resolves.toEqual({ code, removed: true });
+      await subject.removeIntakeRow(companyId, sourceId, code);
+      const fresh = new FixedAssetsService(db as never, {} as never);
+      await expect(fresh.intakeRemovals(companyId, sourceId)).resolves.toEqual([code]);
+      await expect(fresh.intakeRemovals(companyId, assetId)).resolves.toEqual([]);
+      expect(db.archiveDocument.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: sourceId, companyId, deletedAt: null } }));
+      expect(db.$executeRaw).toHaveBeenCalledWith(expect.any(Array), companyId, sourceId, code);
+      expect(db.fixedAsset.delete).not.toHaveBeenCalled();
+    });
+
+    it('rejects landlord codes, out-of-scope archives and other companies', async () => {
+      const { db, subject } = setup();
+      await expect(subject.removeIntakeRow(companyId, sourceId, 'CTRS-BAIL-2026-01-004')).rejects.toMatchObject({ status: 400 });
+      db.archiveDocument.findFirst.mockResolvedValueOnce(null);
+      await expect(subject.removeIntakeRow(companyId, sourceId, code)).rejects.toMatchObject({ status: 404 });
+      db.company.findUnique.mockResolvedValueOnce({ legalName: 'Autre cabinet', tradeName: null });
+      await expect(subject.removeIntakeRow(companyId, sourceId, code)).rejects.toMatchObject({ status: 404 });
+      expect(db.$executeRaw).not.toHaveBeenCalled();
+    });
+  });
+
   describe('office responsible directory', () => {
     it('writes only one normalized office setting for Cabinet Transparency', async () => {
       const sql = jest.fn().mockResolvedValue(1);
