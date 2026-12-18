@@ -972,10 +972,10 @@ export default function PatrimoinePage() {
       const code = unitCodes?.get(asset.id);
       return code ? { ...asset, assetNumber: code } : asset;
     });
-    const signatories = automaticAssetCode && officeView.mode === "office"
-      ? { ...(officeSignatories?.companyId === printCompanyId ? officeSignatories?.names : {}), local: officeResponsible(officeView.key) }
+    const signatories = automaticAssetCode && officeSignatories?.companyId === printCompanyId
+      ? officeSignatories?.names
       : undefined;
-    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les locaux", printRows, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office", signatories })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
+    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les locaux", printRows, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office", signatories, localResponsible: automaticAssetCode ? officeResponsible : undefined })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
   };
   const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
@@ -1484,7 +1484,7 @@ export default function PatrimoinePage() {
             {landlord.length > 0 && <button type="button" aria-pressed={showLandlord} onClick={() => { setLandlordView(true); setOfficeView({mode:"offices"}); setAssetSearch(""); setAssetCategoryFamily(""); setAssetCategoryFilter(""); setAssetStatus(""); }} className="min-h-10 rounded-xl border px-3 text-sm font-semibold aria-pressed:border-blue-200 aria-pressed:bg-blue-50 aria-pressed:text-blue-800">Bailleur</button>}
           </div>
           {!loading && officeView.mode === "offices" && <span className="text-sm text-slate-600" role="status">{assetOffices.filter((office) => office.key).length} local/locaux · {(showLandlord ? 0 : visibleAssets.length) + matchingDrafts.length} bien(s)</span>}
-          {!showLandlord && officeView.mode !== "office" && <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden="true" />{filtersForPrint ? "Imprimer les résultats" : "Imprimer la liste"}</button>}
+          {!showLandlord && officeView.mode !== "office" && <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden="true" />{filtersForPrint ? "Imprimer les résultats" : "Imprimer tous les locaux"}</button>}
         </div>
         {officeView.mode === "office" && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3 py-2">
           <button type="button" className="min-h-10 rounded-lg px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50" onClick={() => { setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }}>← Retour aux locaux</button>

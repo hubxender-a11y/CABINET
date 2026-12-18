@@ -21,7 +21,7 @@ export function physicalConditionLabel(value?: string | null) {
   return assetPhysicalConditions.find(([code]) => code === value)?.[1] ?? "Non renseigné";
 }
 
-type PrintHeader = { name: string; logo: string; identifiers: string; address: string; filters: string; year: string; singleOffice?: boolean; signatories?: InventoryVisaNames };
+type PrintHeader = { name: string; logo: string; identifiers: string; address: string; filters: string; year: string; singleOffice?: boolean; signatories?: InventoryVisaNames; localResponsible?: (officeKey: string) => string | undefined };
 
 export type InventoryVisaNames = { local?: string; administration?: string; managingPartner?: string };
 
@@ -253,7 +253,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   print.type = "button";
   print.onclick = () => popup.print();
   const grouped = !header.singleOffice;
-  add(doc.head, "style", ".company .inventory-general-title{margin:4px 0 0;text-align:center;font-size:10pt;font-weight:700;color:#003367}.office-print-block+.office-print-block{margin-top:30px}@media print{.office-print-block+.office-print-block{break-before:page;margin-top:0}}");
+  add(doc.head, "style", ".company .inventory-general-title{margin:4px 0 0;text-align:center;font-size:10pt;font-weight:700;color:#003367}.office-print-block+.office-print-block{margin-top:30px}@media print{.office-print-block+.office-print-block{page-break-before:always;break-before:page;margin-top:0}.inventory-print-footer{page-break-inside:avoid;break-inside:avoid}.inventory-print-footer .inventory-visa{margin-top:5mm}.inventory-print-footer .inventory-visa small{margin-top:11mm}}");
   let pendingLogos = 0;
   const blocks = grouped ? officePrintBlocks(assets) : [{ label, assets }];
   for (const block of blocks) {
@@ -336,20 +336,25 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
         }
       }
     }
-    const recap = add(main,"div");
+    const footer = add(main,"footer");
+    footer.className = "inventory-print-footer";
+    const recap = add(footer,"div");
     recap.className = "inventory-condition-totals";
     add(recap,"strong","état :");
     for (const item of inventoryConditionTotals(assets)) {
       if ((item.code === "M" || item.code === "NR") && !item.quantity) continue;
       add(recap,"span","(" + item.code + ") " + item.label + " : " + item.quantity);
     }
-    if (grouped) return;
-    const visaGrid = add(main,"section");
+    const localKey = assetOfficeKey(assets[0]?.location);
+    const signatories = { ...header.signatories, local: header.localResponsible
+      ? (localKey ? header.localResponsible(localKey) : undefined)
+      : (grouped ? undefined : header.signatories?.local) };
+    const visaGrid = add(footer,"section");
     visaGrid.className = "inventory-visa";
     for (const key of Object.keys(inventoryVisaLabels) as (keyof InventoryVisaNames)[]) {
       const visa = add(visaGrid,"article");
       add(visa,"strong",inventoryVisaLabels[key]);
-      const name = header.signatories?.[key];
+      const name = signatories[key];
       if (name) {
         const label = add(visa,"div",name);
         label.style.marginTop = "3mm";
