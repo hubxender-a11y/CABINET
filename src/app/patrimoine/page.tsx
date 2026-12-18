@@ -368,7 +368,7 @@ export default function PatrimoinePage() {
   const [assetStatus, setAssetStatus] = useState("");
   const [assetCategoryFamily, setAssetCategoryFamily] = useState("");
   const [assetCategoryFilter, setAssetCategoryFilter] = useState("");
-  const [officeView, setOfficeView] = useState<{ mode: "offices" } | { mode: "all" } | { mode: "office"; key: string; label: string }>({ mode: "offices" });
+  const [officeView, setOfficeView] = useState<{ mode: "offices" } | { mode: "office"; key: string; label: string }>({ mode: "offices" });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [userRole, setUserRole] = useState("");
@@ -1479,8 +1479,7 @@ export default function PatrimoinePage() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-1 pt-4">
           <div className="flex flex-wrap gap-2" role="group" aria-label="Mode de consultation">
-            <button type="button" aria-pressed={!showLandlord && officeView.mode !== "all"} onClick={() => { setLandlordView(false); setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode !== "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Par local</button>
-            <button type="button" aria-pressed={!showLandlord && officeView.mode === "all"} onClick={() => { setLandlordView(false); setOfficeView({ mode: "all" }); setExpandedAssetId(""); setActiveAssetActions(""); setAssetSearch(""); setAssetCategoryFamily(""); setAssetCategoryFilter(""); setAssetStatus(""); }} className={`min-h-10 rounded-xl border px-3 text-sm font-semibold ${officeView.mode === "all" ? "border-blue-200 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-700"}`}>Tout le matériel</button>
+            <button type="button" aria-pressed={!showLandlord} onClick={() => { setLandlordView(false); setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }} className="min-h-10 rounded-xl border px-3 text-sm font-semibold aria-pressed:border-blue-200 aria-pressed:bg-blue-50 aria-pressed:text-blue-800">Par local</button>
             {landlord.length > 0 && <button type="button" aria-pressed={showLandlord} onClick={() => { setLandlordView(true); setOfficeView({mode:"offices"}); setAssetSearch(""); setAssetCategoryFamily(""); setAssetCategoryFilter(""); setAssetStatus(""); }} className="min-h-10 rounded-xl border px-3 text-sm font-semibold aria-pressed:border-blue-200 aria-pressed:bg-blue-50 aria-pressed:text-blue-800">Bailleur</button>}
           </div>
           {!loading && officeView.mode === "offices" && <span className="text-sm text-slate-600" role="status">{assetOffices.filter((office) => office.key).length} local/locaux · {(showLandlord ? 0 : visibleAssets.length) + matchingDrafts.length} bien(s)</span>}
@@ -1533,7 +1532,7 @@ export default function PatrimoinePage() {
           <ul aria-label="Biens patrimoniaux" className="grid items-start gap-3 px-3 py-3 sm:grid-cols-2 sm:px-4 xl:grid-cols-3">
             {displayedDrafts.map(draft => <li key={draft.code} className="min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-3 shadow-sm">
               <div className="flex min-h-[4.5rem] items-start justify-between gap-2">
-                <div className="min-w-0"><strong className="block break-words text-sm text-slate-900">{draft.name}</strong><span className="block text-xs text-slate-600">N&deg; {draft.code}</span>{officeView.mode === "all" && <span className="block text-xs text-slate-600">{draft.location}</span>}</div>
+                <div className="min-w-0"><strong className="block break-words text-sm text-slate-900">{draft.name}</strong><span className="block text-xs text-slate-600">N&deg; {draft.code}</span></div>
                 {draft.owner === "CABINET" && <div className="flex shrink-0 flex-wrap items-center justify-end gap-1"><button type="button" onClick={() => completeDraft({...draft, office:draft.location})} className="shrink-0 rounded-lg bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700">&Agrave; compl&eacute;ter</button><button type="button" disabled={!!removingDraftCode} onClick={() => void permanentlyRemoveDraft(draft)} aria-label={"Retirer définitivement : "+draft.name} title="Retirer définitivement de la liste À compléter" className="min-h-9 rounded-lg px-2 text-xs font-semibold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700 disabled:opacity-50">Retirer</button></div>}
               </div>
             </li>)}
