@@ -13,6 +13,22 @@ type OfficePrintAsset = {
   currency?: string | null;
 };
 
+// A measured item retains its registry record; square metres are not inventory units.
+const surfaceLine = /^\s*Surface\s*:\s*(\d+(?:[.,]\d+)?)\s*m²\s*$/i;
+export function inventorySurface(name: string, observation?: string | null): string | undefined {
+  if (name.trim().toLocaleUpperCase("fr") !== "CLOISONNEMENT") return;
+  const match = observation?.split(/\r?\n/).map(line => surfaceLine.exec(line)).find(Boolean);
+  if (!match) return;
+  const area = Number(match[1].replace(",", "."));
+  if (Number.isFinite(area) && area > 0) return new Intl.NumberFormat("fr", { maximumFractionDigits: 6 }).format(area) + " m²";
+}
+
+export function inventoryPrintObservation(name: string, observation?: string | null) {
+  return shortInventoryObservation(inventorySurface(name, observation)
+    ? observation?.split(/\r?\n/).filter(line => !surfaceLine.test(line)).join("\n")
+    : observation);
+}
+
 export const assetPhysicalConditions = [
   ["VERY_GOOD", "Très bon état"], ["GOOD", "Bon état"], ["POOR", "Mauvais état"],
 ] as const;
@@ -245,10 +261,10 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   const doc = printWindow.document;
   doc.documentElement.lang = "fr";
   const title = inventoryPrintTitle(header.year);
-  doc.title = title;
+  doc.title = title.toLocaleUpperCase("fr");
   function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, value?: string) {
     const element = doc.createElement(tag);
-    if (value !== undefined) element.textContent = value;
+    if (value !== undefined) element.textContent = tag === "style" ? value : value.toLocaleUpperCase("fr");
     parent.append(element);
     return element;
   }
@@ -275,7 +291,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
       try {
         const logo = new URL(header.logo, window.location.origin);
         if (logo.protocol === "https:" || (logo.protocol === "http:" && logo.origin === window.location.origin) || /^data:image\/(png|jpeg|webp|gif);base64,/i.test(header.logo)) {
-          const img = add(company,"img");img.alt = "Logo " + header.name;img.referrerPolicy = "no-referrer";
+          const img = add(company,"img");img.alt = ("Logo " + header.name).toLocaleUpperCase("fr");img.referrerPolicy = "no-referrer";
           pendingLogos += 1;
           print.disabled = true;
           let readyCalled = false;
@@ -306,14 +322,17 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     const variant = header.variant ?? "complete";
     const showQuantity = variant !== "values-only";
     const showValue = variant !== "quantities-only";
-    const names = ["N°", "Désignation de l’article", "Code du bien", ...(showQuantity ? ["Quantité"] : []), "État",
+    const quantityLabel = assets.some(asset => inventorySurface(asset.name, asset.notes)) ? "Qté / surface" : "Quantité";
+    const names = ["N°", "Désignation de l’article", "Code du bien", ...(showQuantity ? [quantityLabel] : []), "État",
       ...(locationsInRows ? ["Local"] : []), "Année d’acquisition",
       ...(showValue ? ["Valeur (USD)"] : []), "Observation"];
     const rows = assets.map((asset, index) => {
       const local = [asset.locationCode?.trim(), asset.location?.trim()].filter(Boolean).join(" · ") || "—";
-      return [index+1, asset.name, asset.assetNumber, ...(showQuantity ? [asset.quantity] : []), asset.physicalCondition ? "(" + inventoryConditionCode(asset.physicalCondition) + ") " + physicalConditionLabel(asset.physicalCondition) : "Non renseigné",
+      const surface = inventorySurface(asset.name, asset.notes);
+      const designation = surface && !showQuantity ? asset.name.toLocaleUpperCase("fr") + " (" + surface + ")" : asset.name;
+      return [index+1, designation, asset.assetNumber, ...(showQuantity ? [surface ?? asset.quantity] : []), asset.physicalCondition ? "(" + inventoryConditionCode(asset.physicalCondition) + ") " + physicalConditionLabel(asset.physicalCondition) : "Non renseigné",
         ...(locationsInRows ? [local] : []), inventoryAcquisitionYear(asset.acquiredAt),
-        ...(showValue ? [acquisitionCostLabel(asset)] : []), shortInventoryObservation(asset.notes)];
+        ...(showValue ? [acquisitionCostLabel(asset)] : []), inventoryPrintObservation(asset.name, asset.notes)];
     });
     const columns = officeInventoryColumnWidths(names, rows, locationsInRows, variant);
     const group = add(table,"colgroup");
@@ -332,7 +351,8 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
       const row = add(body,"tr");
       for (const [column,value] of values.entries()) {
         const cell = add(row,"td",String(value));
-        if (names[column] === "Quantité" || names[column].startsWith("Valeur (")) cell.className = "numeric";
+        if ((names[column] === quantityLabel && String(value).endsWith(" m²")) || (!showQuantity && column === 1 && String(value).endsWith(" m²)"))) cell.textContent = String(value);
+        if (names[column] === quantityLabel || names[column].startsWith("Valeur (")) cell.className = "numeric";
         if (names[column] === "Code du bien") {
           cell.className = String(value).includes(",") ? "inventory-inline-code" : "inventory-inline inventory-inline-code";
           cell.style.fontSize = inventoryOneLineSize(String(value), columns[column], OFFICE_PRINT_CODE_POINT_SIZE);
@@ -349,7 +369,7 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     const recap = add(footer,"div");
     recap.className = "inventory-condition-totals";
     add(recap,"strong","état :");
-    for (const item of inventoryConditionTotals(assets)) {
+    for (const item of inventoryConditionTotals(assets.filter(asset => !inventorySurface(asset.name, asset.notes)))) {
       if ((item.code === "M" || item.code === "NR") && !item.quantity) continue;
       add(recap,"span","(" + item.code + ") " + item.label + " : " + item.quantity);
     }
