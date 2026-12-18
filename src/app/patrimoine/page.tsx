@@ -23,7 +23,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-react";
-import { printOfficeAssets, officeAssetsForPrint, previewCtrsAssetUnitCodes, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventoryPrintTitle, inventoryAcquisitionYear, inventoryPrintColumns, inventoryOneLineSize, inventoryConditionTotals, inventoryConditionCode, inventoryVisaLabels, inventoryLocalResponsible, type InventoryVisaNames } from "@/lib/fixed-asset-office-print";
+import { printOfficeAssets, officeAssetsForPrint, previewCtrsAssetUnitCodes, assetPhysicalConditions, physicalConditionLabel, inventoryUsdValue, shortInventoryObservation, inventoryLocalNumber, inventoryPrintTitle, inventoryAcquisitionYear, inventoryPrintColumns, inventoryOneLineSize, inventoryConditionTotals, inventoryConditionCode, inventoryVisaLabels, inventoryLocalResponsible, type InventoryVisaNames, type OfficePrintVariant } from "@/lib/fixed-asset-office-print";
 import { assetOfficeKey, groupAssetOffices } from "@/lib/fixed-asset-offices";
 import { apiRequest, apiRequestBlob } from "@/lib/api";
 import { useKinshasaDate } from "@/lib/use-kinshasa-date";
@@ -964,18 +964,21 @@ export default function PatrimoinePage() {
   const printAssets = officeAssetsForPrint(displayedAssets, officeView.mode === "office" ? officeView.key : undefined);
   const companyForPrint = companyDisplayName(printCompany);
   const printLogo = printCompany?.logoUrl?.trim() || (printCompany && /transparency/i.test(companyForPrint) ? "/branding/ctrs-logo.jpg" : "");
-  const printCurrentList = () => {
+  const allOfficePrintAssets = officeAssetsForPrint(assets);
+  const printCurrentList = (variant: OfficePrintVariant = "complete") => {
     if (!today) return;
     // Derive only the printed codes from the full register, so filtering does not renumber a row.
     const unitCodes = automaticAssetCode ? previewCtrsAssetUnitCodes(assets) : undefined;
-    const printRows = printAssets.map(asset => {
+    const allOffices = variant !== "complete";
+    const singleOffice = !allOffices && officeView.mode === "office";
+    const printRows = (allOffices ? allOfficePrintAssets : printAssets).map(asset => {
       const code = unitCodes?.get(asset.id);
       return code ? { ...asset, assetNumber: code } : asset;
     });
     const signatories = automaticAssetCode && officeSignatories?.companyId === printCompanyId
       ? officeSignatories?.names
       : undefined;
-    if (!printOfficeAssets(officeView.mode === "office" ? officeView.label : "Tous les locaux", printRows, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: filtersForPrint, singleOffice: officeView.mode === "office", signatories, localResponsible: automaticAssetCode ? officeResponsible : undefined })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
+    if (!printOfficeAssets(singleOffice && officeView.mode === "office" ? officeView.label : "Tous les locaux", printRows, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: allOffices ? "" : filtersForPrint, singleOffice, variant, signatories, localResponsible: automaticAssetCode ? officeResponsible : undefined })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
   };
   const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
@@ -1483,12 +1486,17 @@ export default function PatrimoinePage() {
             {landlord.length > 0 && <button type="button" aria-pressed={showLandlord} onClick={() => { setLandlordView(true); setOfficeView({mode:"offices"}); setAssetSearch(""); setAssetCategoryFamily(""); setAssetCategoryFilter(""); setAssetStatus(""); }} className="min-h-10 rounded-xl border px-3 text-sm font-semibold aria-pressed:border-blue-200 aria-pressed:bg-blue-50 aria-pressed:text-blue-800">Bailleur</button>}
           </div>
           {!loading && officeView.mode === "offices" && <span className="text-sm text-slate-600" role="status">{assetOffices.filter((office) => office.key).length} local/locaux · {(showLandlord ? 0 : visibleAssets.length) + matchingDrafts.length} bien(s)</span>}
-          {!showLandlord && officeView.mode !== "office" && <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden="true" />{filtersForPrint ? "Imprimer les résultats" : "Imprimer tous les locaux"}</button>}
+          {!showLandlord && officeView.mode !== "office" && <button type="button" disabled={loading || !printAssets.length} onClick={() => printCurrentList()} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden="true" />{filtersForPrint ? "Imprimer les résultats" : "Imprimer tous les locaux"}</button>}
         </div>
+        {!showLandlord && officeView.mode === "offices" && <div className="mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2" role="group" aria-label="Impression de tous les locaux">
+          <span className="mr-1 text-xs font-semibold text-slate-700">Tous les locaux · une fiche par local</span>
+          <button type="button" disabled={loading || !allOfficePrintAssets.length} onClick={() => printCurrentList("quantities-only")} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden="true" /> Avec quantités, sans valeurs</button>
+          <button type="button" disabled={loading || !allOfficePrintAssets.length} onClick={() => printCurrentList("values-only")} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50"><Printer className="h-4 w-4" aria-hidden="true" /> Avec valeurs, sans quantités</button>
+        </div>}
         {officeView.mode === "office" && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3 py-2">
           <button type="button" className="min-h-10 rounded-lg px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50" onClick={() => { setOfficeView({ mode: "offices" }); setExpandedAssetId(""); }}>← Retour aux locaux</button>
           <p className="min-w-0 break-words text-sm text-slate-700" role="status"><strong>{officeView.label}</strong> · {displayedAssets.length + displayedDrafts.length} bien(s)</p>
-          <button type="button" disabled={loading || !printAssets.length} onClick={printCurrentList} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50 sm:ml-auto"><Printer className="h-4 w-4" aria-hidden="true" /> Imprimer ce local</button>
+          <button type="button" disabled={loading || !printAssets.length} onClick={() => printCurrentList()} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50 sm:ml-auto"><Printer className="h-4 w-4" aria-hidden="true" /> Imprimer ce local</button>
         </div>}
         {automaticAssetCode && !showLandlord && officeView.mode === "office" && officeView.key && sharedOfficeNames && (
           <div className="mx-4 mt-2 rounded-xl border border-slate-200 bg-white p-3">

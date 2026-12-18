@@ -21,7 +21,9 @@ export function physicalConditionLabel(value?: string | null) {
   return assetPhysicalConditions.find(([code]) => code === value)?.[1] ?? "Non renseigné";
 }
 
-type PrintHeader = { name: string; logo: string; identifiers: string; address: string; filters: string; year: string; singleOffice?: boolean; signatories?: InventoryVisaNames; localResponsible?: (officeKey: string) => string | undefined };
+export type OfficePrintVariant = "complete" | "quantities-only" | "values-only";
+
+type PrintHeader = { variant?: OfficePrintVariant; name: string; logo: string; identifiers: string; address: string; filters: string; year: string; singleOffice?: boolean; signatories?: InventoryVisaNames; localResponsible?: (officeKey: string) => string | undefined };
 
 export type InventoryVisaNames = { local?: string; administration?: string; managingPartner?: string };
 
@@ -150,8 +152,8 @@ export function inventoryPrintColumns(codes: readonly string[], includeLocal: bo
 
 type InventoryColumnRule = { min: number; max: number; weight: number; inline?: boolean; mono?: boolean; size?: number };
 
-export function officeInventoryColumnWidths(headers: readonly string[], rows: readonly (readonly (string | number)[])[], includeLocal: boolean) {
-  const rules: InventoryColumnRule[] = [
+export function officeInventoryColumnWidths(headers: readonly string[], rows: readonly (readonly (string | number)[])[], includeLocal: boolean, variant: OfficePrintVariant = "complete") {
+  const allRules: InventoryColumnRule[] = [
     { min: 4, max: 7, weight: 0.4, inline: true },
     { min: 17, max: 43, weight: 1.5 },
     { min: 13, max: 34, weight: 1.4, inline: true, mono: true },
@@ -162,6 +164,9 @@ export function officeInventoryColumnWidths(headers: readonly string[], rows: re
     { min: 9, max: 23, weight: 1.2, inline: true, mono: true },
     { min: 9, max: 24, weight: 1 },
   ];
+  const rules = allRules.filter((_, index) =>
+    !(variant === "values-only" && index === 3) &&
+    !(variant === "quantities-only" && index === allRules.length - 2));
   const asPercent = (units: number, points: number) =>
     (units * points * 25.4 / 72 + INVENTORY_CELL_INSET_MM) * 100 / INVENTORY_PRINT_WIDTH_MM;
   const aims = rules.map((rule, index) => {
@@ -298,16 +303,19 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     if(header.filters) add(main,"p",header.filters);
     const table = add(main,"table");
     const locationsInRows = locationCodes.length > 1;
-    const names = ["N°", "Désignation de l’article", "Code du bien", "Quantité", "État",
+    const variant = header.variant ?? "complete";
+    const showQuantity = variant !== "values-only";
+    const showValue = variant !== "quantities-only";
+    const names = ["N°", "Désignation de l’article", "Code du bien", ...(showQuantity ? ["Quantité"] : []), "État",
       ...(locationsInRows ? ["Local"] : []), "Année d’acquisition",
-      "Valeur (USD)", "Observation"];
+      ...(showValue ? ["Valeur (USD)"] : []), "Observation"];
     const rows = assets.map((asset, index) => {
       const local = [asset.locationCode?.trim(), asset.location?.trim()].filter(Boolean).join(" · ") || "—";
-      return [index+1, asset.name, asset.assetNumber, asset.quantity, asset.physicalCondition ? "(" + inventoryConditionCode(asset.physicalCondition) + ") " + physicalConditionLabel(asset.physicalCondition) : "Non renseigné",
+      return [index+1, asset.name, asset.assetNumber, ...(showQuantity ? [asset.quantity] : []), asset.physicalCondition ? "(" + inventoryConditionCode(asset.physicalCondition) + ") " + physicalConditionLabel(asset.physicalCondition) : "Non renseigné",
         ...(locationsInRows ? [local] : []), inventoryAcquisitionYear(asset.acquiredAt),
-        acquisitionCostLabel(asset), shortInventoryObservation(asset.notes)];
+        ...(showValue ? [acquisitionCostLabel(asset)] : []), shortInventoryObservation(asset.notes)];
     });
-    const columns = officeInventoryColumnWidths(names, rows, locationsInRows);
+    const columns = officeInventoryColumnWidths(names, rows, locationsInRows, variant);
     const group = add(table,"colgroup");
     for (const width of columns) add(group,"col").style.width = width + "%";
     const heads = add(add(table,"thead"),"tr");
