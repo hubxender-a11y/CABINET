@@ -340,9 +340,9 @@ export default function PatrimoinePage() {
     return () => request.abort();
   }, [loadOfficeResponsibles]);
   const sharedOfficeNames = officeDirectory?.companyId === printCompanyId ? officeDirectory?.names : undefined;
-  function officeResponsible(key: string) {
+  function officeResponsible(key: string, directory = sharedOfficeNames) {
     if (!key) return undefined;
-    if (sharedOfficeNames?.has(key)) return sharedOfficeNames.get(key) ?? undefined;
+    if (directory?.has(key)) return directory.get(key)?.trim() || undefined;
     return inventoryLocalResponsible(assets.filter(asset => asset.status !== "DISPOSED" && assetOfficeKey(asset.location) === key));
   }
   async function saveLocalResponsible(event: FormEvent<HTMLFormElement>, office: string) {
@@ -965,8 +965,34 @@ export default function PatrimoinePage() {
   const companyForPrint = companyDisplayName(printCompany);
   const printLogo = printCompany?.logoUrl?.trim() || (printCompany && /transparency/i.test(companyForPrint) ? "/branding/ctrs-logo.jpg" : "");
   const allOfficePrintAssets = officeAssetsForPrint(assets);
-  const printCurrentList = (variant: OfficePrintVariant = "complete") => {
+  const printCurrentList = async (variant: OfficePrintVariant = "complete") => {
     if (!today) return;
+    if (!(variant === "complete" ? printAssets.length : allOfficePrintAssets.length)) return;
+    // Open synchronously so the browser does not treat the preview as a popup from an async request.
+    const preview = window.open("", "_blank");
+    if (!preview) {
+      setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
+      return;
+    }
+    preview.opener = null;
+    const token = getSessionToken();
+    let printDirectory = sharedOfficeNames;
+    if (automaticAssetCode && printCompanyId) {
+      try {
+        const directory = await apiRequest<{ officeKey: string; name: string | null }[]>("/fixed-assets/office-responsibles", { signal: AbortSignal.timeout(5000) });
+        if (!token || token !== getSessionToken()) { preview.close(); return; }
+        printDirectory = new Map(directory.map(({ officeKey, name }) => [assetOfficeKey(officeKey), name]));
+        setOfficeDirectory({ companyId: printCompanyId, names: printDirectory });
+      } catch {
+        if (!token || token !== getSessionToken()) { preview.close(); return; }
+        if (!printDirectory) {
+          preview.close();
+          setError("Impossible de charger les responsables du local. Réessayez avant d’imprimer.");
+          return;
+        }
+      }
+    }
+    if (preview.closed) return;
     // Derive only the printed codes from the full register, so filtering does not renumber a row.
     const unitCodes = automaticAssetCode ? previewCtrsAssetUnitCodes(assets) : undefined;
     const allOffices = variant !== "complete";
@@ -978,7 +1004,7 @@ export default function PatrimoinePage() {
     const signatories = automaticAssetCode && officeSignatories?.companyId === printCompanyId
       ? officeSignatories?.names
       : undefined;
-    if (!printOfficeAssets(singleOffice && officeView.mode === "office" ? officeView.label : "Tous les locaux", printRows, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: allOffices ? "" : filtersForPrint, singleOffice, variant, signatories, localResponsible: automaticAssetCode ? officeResponsible : undefined })) setError("Autorisez les fenêtres contextuelles pour ouvrir l’aperçu d’impression.");
+    if (!printOfficeAssets(singleOffice && officeView.mode === "office" ? officeView.label : "Tous les locaux", printRows, { year: today.slice(0,4), name: companyForPrint, logo: printLogo, identifiers: [printCompany?.rccm, printCompany?.nif].filter(Boolean).join(" · "), address: [printCompany?.address, printCompany?.city].filter(Boolean).join(" · "), filters: allOffices ? "" : filtersForPrint, singleOffice, variant, signatories, localResponsible: automaticAssetCode ? key => officeResponsible(key, printDirectory) : undefined }, preview)) preview.close();
   };
   const agingAssets = assets.filter((asset) => asset.status !== "DISPOSED" && usefulLifeProgress(asset.inServiceAt, asset.usefulLifeMonths, today || asset.inServiceAt).percentUsed >= 80);
   const activeValues = new Map<string, number>();
@@ -1834,7 +1860,14 @@ export default function PatrimoinePage() {
             </tbody></table>
             <div className="asset-annual-print-summary"><p>{siteItems.length} référence(s) inventoriée(s) · quantités constatées : {countable.reduce((sum, item) => sum + item.quantity, 0)}</p>{usdItems.length > 0 && <strong>Valeur (USD) : {inventoryUsdValue(totalUsd,"USD")}</strong>}</div>
             <div className="asset-print-condition-totals"><strong>état :</strong>{inventoryConditionTotals(countable).filter(item => item.quantity || (item.code !== "M" && item.code !== "NR")).map(item => <span key={item.code}>({item.code}) {item.label} : {item.quantity}</span>)}</div>
-            <div className="asset-annual-signatures">{Object.values(inventoryVisaLabels).map(title => <div key={title}><span>{title}</span><small className="asset-visa-ink">Signature</small></div>)}</div>
+            <div className="asset-annual-signatures">{Object.entries(inventoryVisaLabels).map(([role, title]) => {
+              const isDraft = annualPrintInventory.id === "draft";
+              const name = role === "local"
+                ? (isDraft && automaticAssetCode ? officeResponsible(assetOfficeKey(site)) : inventoryLocalResponsible(siteItems))
+                : isDraft && automaticAssetCode && officeSignatories && officeSignatories.companyId === printCompanyId
+                  ? officeSignatories.names[role as keyof InventoryVisaNames] : undefined;
+              return <div key={role}><span>{title}</span>{name && <div>{name}</div>}<small className="asset-visa-ink">Signature</small></div>;
+            })}</div>
             <p className="asset-annual-print-audit">Fiche clôturée dans le logiciel par {annualPrintInventory.createdByName} · {formatDate(annualPrintInventory.createdAt)} · Exercice {annualPrintInventory.year}</p>
             <DocumentFooter />
           </section>;

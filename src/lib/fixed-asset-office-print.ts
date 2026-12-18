@@ -252,9 +252,9 @@ function officePrintBlocks<T extends OfficePrintAsset>(assets: readonly T[]) {
   );
 }
 
-export function printOfficeAssets(label: string, assets: readonly OfficePrintAsset[], header: PrintHeader) {
+export function printOfficeAssets(label: string, assets: readonly OfficePrintAsset[], header: PrintHeader, openedPreview?: Window) {
   if (!assets.length) return false;
-  const popup = window.open("", "_blank");
+  const popup = openedPreview ?? window.open("", "_blank");
   if (!popup) return false;
   const printWindow: Window = popup;
   printWindow.opener = null;
