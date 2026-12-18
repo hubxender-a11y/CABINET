@@ -274,18 +274,18 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
   print.type = "button";
   print.onclick = () => popup.print();
   const grouped = !header.singleOffice;
-  add(doc.head, "style", ".company .inventory-general-title{margin:4px 0 0;text-align:center;font-size:10pt;font-weight:700;color:#003367}.office-print-block+.office-print-block{margin-top:30px}@media print{.office-print-block+.office-print-block{page-break-before:always;break-before:page;margin-top:0}.inventory-print-footer{page-break-inside:avoid;break-inside:avoid}.inventory-print-footer .inventory-visa{margin-top:5mm}.inventory-print-footer .inventory-visa small{margin-top:11mm}}");
+  add(doc.head, "style", ".office-print-block+.office-print-block{margin-top:30px}@media print{.office-print-block+.office-print-block{page-break-before:always;break-before:page;margin-top:0}.inventory-print-footer{page-break-inside:avoid;break-inside:avoid}.inventory-print-footer .inventory-visa{margin-top:5mm}.inventory-print-footer .inventory-visa small{margin-top:11mm}}");
   let pendingLogos = 0;
   const blocks = grouped ? officePrintBlocks(assets) : [{ label, assets }];
   for (const block of blocks) {
     const container = grouped ? add(documentBody, "section") : documentBody;
     if (grouped) container.className = "office-print-block";
-    renderOffice(container, block.label, block.assets, grouped && block === blocks[0]);
+    renderOffice(container, block.label, block.assets);
   }
   popup.focus();
   return true;
 
-  function renderOffice(main: HTMLElement, label: string, assets: readonly OfficePrintAsset[], showGeneralTitle: boolean) {
+  function renderOffice(main: HTMLElement, label: string, assets: readonly OfficePrintAsset[]) {
     const company = add(main,"header");company.className="company";
     if(header.logo){
       try {
@@ -309,7 +309,6 @@ export function printOfficeAssets(label: string, assets: readonly OfficePrintAss
     add(company,"strong",header.name);
     if(header.identifiers) add(company,"p",header.identifiers);
     if(header.address) add(company,"p",header.address);
-    if (showGeneralTitle) add(company, "p", "INVENTAIRE GÉNÉRAL DU PATRIMOINE").className = "inventory-general-title";
     add(main,"h1",title);
     const locationCodes = [...new Set(assets.map(asset => asset.locationCode?.trim()).filter(Boolean))];
     const localMeta = add(main, "div");
