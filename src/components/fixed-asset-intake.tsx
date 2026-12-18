@@ -104,7 +104,7 @@ async function readOriginal(blob:Blob):Promise<AssetIntakeRow[]> {
 }
 
 export function useAssetIntake(companyId:string, assets:Array<{assetNumber:string;name:string;location:string|null}>){
-  const [data,setData]=useState<{companyId:string;rows:AssetIntakeRow[];error?:boolean}|null>(null);
+  const [data,setData]=useState<{companyId:string;rows:AssetIntakeRow[];sourceId?:string;removed?:string[];error?:boolean}|null>(null);
   useEffect(()=>{
     if(!companyId)return;
     let active=true;
@@ -113,9 +113,12 @@ export function useAssetIntake(companyId:string, assets:Array<{assetNumber:strin
         const searches=await Promise.all([originalFile,"FICHE DES IMMO","Cabinet Transparency mat bureau"].map(q=>apiRequest<Array<{id:string;originalName:string;title:string}>>("/archives?q="+encodeURIComponent(q))));
         const doc=searches.flat().find(d=>normalize(d.originalName)===normalize(originalFile)) ?? searches.flat().find(d=>/\.xlsx$/i.test(d.originalName)&&(/FICHEDESIMMO/.test(normalize(d.originalName))||normalize(d.title)==="CABINETTRANSPARENCYMATBUREAU"));
         if(!doc) return;
-        const content=await apiRequestBlob("/archives/"+encodeURIComponent(doc.id)+"/content");
+        const [content, removed] = await Promise.all([
+          apiRequestBlob("/archives/"+encodeURIComponent(doc.id)+"/content"),
+          apiRequest<string[]>("/fixed-assets/intake-removals/"+encodeURIComponent(doc.id), {cache:"no-store"}),
+        ]);
         const data=await readOriginal(content);
-        if(active)setData({companyId,rows:data});
+        if(active)setData({companyId,sourceId:doc.id,rows:data,removed});
       }catch{if(active)setData({companyId,rows:[],error:true});}
     }
     void load();
@@ -125,7 +128,17 @@ export function useAssetIntake(companyId:string, assets:Array<{assetNumber:strin
   const rows=current?.rows??[];
   const serials=new Set(assets.map(x=>normalize(x.assetNumber)));
   const names=new Set(assets.map(x=>officeKey(x.location??"")+":"+normalize(x.name)));
-  const pending=rows.filter(x=>x.owner==="CABINET"&&!serials.has(normalize(x.code))&&(!x.sourceCode||!serials.has(normalize(x.sourceCode)))&&!["BUREAUIT","CUISINE"].includes(officeKey(x.office))&&!names.has(officeKey(x.office)+":"+normalize(x.name)));
+  const removed = new Set(current?.removed);
+  const pending=rows.filter(x=>x.owner==="CABINET"&&!removed.has(x.code)&&!serials.has(normalize(x.code))&&(!x.sourceCode||!serials.has(normalize(x.sourceCode)))&&!["BUREAUIT","CUISINE"].includes(officeKey(x.office))&&!names.has(officeKey(x.office)+":"+normalize(x.name)));
   const landlord=rows.filter(x=>x.owner==="BAILLEUR");
-  return {pending,landlord,error:!!current?.error};
+  async function removeDraft(code:string) {
+    const sourceId=current?.sourceId;
+    if(!sourceId || !pending.some(row=>row.code===code)) throw new Error("Fiche à compléter introuvable.");
+    const result=await apiRequest<{code:string;removed:boolean}>("/fixed-assets/intake-removals/"+encodeURIComponent(sourceId)+"/"+encodeURIComponent(code),{method:"DELETE"});
+    if(!result?.removed || result.code!==code) throw new Error("Le retrait n’a pas été confirmé.");
+    setData(latest=>latest?.companyId===companyId && latest.sourceId===sourceId
+      ? {...latest,removed:[...new Set([...(latest.removed??[]),code])]}
+      : latest);
+  }
+  return {pending,landlord,removeDraft,error:!!current?.error};
 }

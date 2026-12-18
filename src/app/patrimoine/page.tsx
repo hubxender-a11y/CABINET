@@ -914,12 +914,13 @@ export default function PatrimoinePage() {
   );
   const [landlordView, setLandlordView] = useState(false);
   const intakeCompany = printCompany?.id && /^cabinet transparency$/i.test(companyDisplayName(printCompany).trim()) && ["COMPANY_ADMIN", "ACCOUNTANT", "FINANCE_MANAGER"].includes(userRole) ? printCompany.id : "";
-  const {pending, landlord, error: intakeError} = useAssetIntake(intakeCompany, assets);
+  const {pending, landlord, removeDraft, error: intakeError} = useAssetIntake(intakeCompany, assets);
   const showLandlord = landlordView && landlord.length > 0;
   const hiddenKey = intakeCompany && userId ? "patrimoine:releve:masques:v1:" + JSON.stringify([intakeCompany,userId]) : "";
   const [hiddenDraftState, setHiddenDraftState] = useState<{key:string; codes:string[]}>({key:"",codes:[]});
   const [showHiddenDrafts, setShowHiddenDrafts] = useState(false);
   const [draftVisibilityMessage, setDraftVisibilityMessage] = useState("");
+  const [removingDraftCode, setRemovingDraftCode] = useState("");
   useEffect(() => {
     setShowHiddenDrafts(false);
     setDraftVisibilityMessage("");
@@ -937,17 +938,19 @@ export default function PatrimoinePage() {
   },[hiddenKey]);
   const hiddenCodes = new Set(hiddenKey && hiddenDraftState.key === hiddenKey ? hiddenDraftState.codes : []);
   const hiddenDrafts = pending.filter(draft => hiddenCodes.has(draft.code));
-  const changeDraftVisibility = (draft: AssetIntakeRow, hide: boolean) => {
-    if(!hiddenKey || draft.owner !== "CABINET" || !pending.some(row=>row.code===draft.code)) return;
+  const permanentlyRemoveDraft = async (draft: AssetIntakeRow) => {
+    if(removingDraftCode || draft.owner !== "CABINET" || !pending.some(row=>row.code===draft.code)) return;
+    if(!window.confirm("Retirer définitivement « "+draft.name+" » de la liste À compléter pour tout le cabinet ? Le fichier Excel d’origine ne sera pas modifié.")) return;
+    setRemovingDraftCode(draft.code);
+    setDraftVisibilityMessage("");
     try {
-      const value: unknown = JSON.parse(window.localStorage.getItem(hiddenKey) ?? "[]");
-      const codes = new Set<string>(Array.isArray(value) ? value.filter((code): code is string => typeof code === "string") : []);
-      if(hide) codes.add(draft.code); else codes.delete(draft.code);
-      const saved = [...codes];
-      window.localStorage.setItem(hiddenKey, JSON.stringify(saved));
-      setHiddenDraftState({key:hiddenKey,codes:saved});
-      setDraftVisibilityMessage(hide ? "Fiche retir\u00e9e de la liste." : "Fiche restaur\u00e9e dans son local.");
-    } catch { setDraftVisibilityMessage("Le navigateur ne permet pas d\u2019enregistrer ce changement."); }
+      await removeDraft(draft.code);
+      setDraftVisibilityMessage("Fiche retirée définitivement de la liste À compléter.");
+    } catch(error) {
+      setDraftVisibilityMessage(error instanceof Error ? error.message : "Le retrait n’a pas pu être confirmé.");
+    } finally {
+      setRemovingDraftCode("");
+    }
   };
   const knownOffices = new Map(assets.filter(asset => asset.location).map(asset => [intakeOfficeKey(asset.location!), asset.location!]));
   const matchingDrafts = (assetStatus || assetCategoryFamily || assetCategoryFilter ? [] : showLandlord ? landlord : pending.filter(draft=>!hiddenCodes.has(draft.code)))
@@ -1503,8 +1506,8 @@ export default function PatrimoinePage() {
           </div>
         )}
         {!showLandlord && hiddenDrafts.length > 0 && <div className="mx-4 mt-3 text-sm text-slate-700">
-          <button type="button" aria-expanded={showHiddenDrafts} aria-controls="hidden-draft-list" onClick={() => setShowHiddenDrafts(!showHiddenDrafts)} className="rounded-lg px-2 py-2 font-semibold text-slate-700 hover:bg-slate-100">Fiches retir&eacute;es ({hiddenDrafts.length})</button>
-          {showHiddenDrafts && <ul id="hidden-draft-list" className="divide-y rounded-xl border border-slate-200 bg-white">{hiddenDrafts.map(draft=><li key={draft.code} className="flex flex-wrap items-center justify-between gap-2 p-3"><span>{draft.name} <small className="block text-slate-600">{draft.office}</small></span><button type="button" onClick={() => changeDraftVisibility(draft,false)} aria-label={"Restaurer "+draft.name} className="min-h-10 rounded-lg px-3 font-semibold text-blue-800 hover:bg-blue-50">Restaurer</button></li>)}</ul>}
+          <button type="button" aria-expanded={showHiddenDrafts} aria-controls="hidden-draft-list" onClick={() => setShowHiddenDrafts(!showHiddenDrafts)} className="rounded-lg px-2 py-2 font-semibold text-slate-700 hover:bg-slate-100">Fiches masqu&eacute;es auparavant ({hiddenDrafts.length})</button>
+          {showHiddenDrafts && <ul id="hidden-draft-list" className="divide-y rounded-xl border border-slate-200 bg-white">{hiddenDrafts.map(draft=><li key={draft.code} className="flex flex-wrap items-center justify-between gap-2 p-3"><span>{draft.name} <small className="block text-slate-600">{draft.office}</small></span><button type="button" disabled={!!removingDraftCode} onClick={() => void permanentlyRemoveDraft(draft)} aria-label={"Retirer définitivement "+draft.name} className="min-h-10 rounded-lg px-3 font-semibold text-rose-800 hover:bg-rose-50 disabled:opacity-50">Retirer</button></li>)}</ul>}
         </div>}
         {!!draftVisibilityMessage && <p role="status" className="mx-4 mt-2 text-xs text-slate-700">{draftVisibilityMessage}</p>}
         {intakeError && <p role="status" className="mx-4 mt-3 text-sm text-amber-800">Le relev&eacute; du cabinet n&apos;a pas pu &ecirc;tre charg&eacute;.</p>}
@@ -1531,7 +1534,7 @@ export default function PatrimoinePage() {
             {displayedDrafts.map(draft => <li key={draft.code} className="min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-3 shadow-sm">
               <div className="flex min-h-[4.5rem] items-start justify-between gap-2">
                 <div className="min-w-0"><strong className="block break-words text-sm text-slate-900">{draft.name}</strong><span className="block text-xs text-slate-600">N&deg; {draft.code}</span>{officeView.mode === "all" && <span className="block text-xs text-slate-600">{draft.location}</span>}</div>
-                {draft.owner === "CABINET" && <div className="flex shrink-0 flex-wrap items-center justify-end gap-1"><button type="button" onClick={() => completeDraft({...draft, office:draft.location})} className="shrink-0 rounded-lg bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700">&Agrave; compl&eacute;ter</button>{hiddenKey && <button type="button" onClick={() => changeDraftVisibility(draft,true)} aria-label={"Retirer de la liste : "+draft.name} title="Retirer de la liste" className="min-h-9 rounded-lg px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700">Retirer</button>}</div>}
+                {draft.owner === "CABINET" && <div className="flex shrink-0 flex-wrap items-center justify-end gap-1"><button type="button" onClick={() => completeDraft({...draft, office:draft.location})} className="shrink-0 rounded-lg bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700">&Agrave; compl&eacute;ter</button><button type="button" disabled={!!removingDraftCode} onClick={() => void permanentlyRemoveDraft(draft)} aria-label={"Retirer définitivement : "+draft.name} title="Retirer définitivement de la liste À compléter" className="min-h-9 rounded-lg px-2 text-xs font-semibold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-700 disabled:opacity-50">Retirer</button></div>}
               </div>
             </li>)}
             {displayedAssets.map((asset) => (
